@@ -15,7 +15,7 @@ export function validateConfig(value: unknown): Config {
   requireValue(value && typeof value === 'object' && !Array.isArray(value), 'Configuration must be an object')
   const data = value as Record<string, unknown>
   requireValue(data.version === 1, 'Configuration version must be 1')
-  const allowed = ['version', 'output', 'production', 'vue', 'capacitor', 'android', 'store', 'electron', 'swift', 'vscode', 'cloudflare', 'browser', 'dev', 'wait', 'env', 'prisma', 'platformio', 'buildSettings', 'media', 'hostinger', 'defaultEnvironment', 'appLinks', 'vendor']
+  const allowed = ['version', 'output', 'production', 'vue', 'capacitor', 'android', 'store', 'electron', 'swift', 'vscode', 'cloudflare', 'browser', 'dev', 'wait', 'env', 'prisma', 'bunny', 'platformio', 'buildSettings', 'media', 'hostinger', 'defaultEnvironment', 'appLinks', 'vendor']
   for (const [key, section] of Object.entries(data)) {
     requireValue(allowed.includes(key), `Unknown configuration section: ${key}`)
     if (key !== 'version' && key !== 'defaultEnvironment') requireValue(section && typeof section === 'object' && !Array.isArray(section), `Invalid ${key} configuration`)
@@ -29,7 +29,7 @@ export function validateConfig(value: unknown): Config {
     electron: ['root', 'artifactName', 'url', 'start', 'assets', 'output', 'builderConfig', 'notaryProfile', 'prepare'],
     swift: ['root', 'executable', 'plist', 'resources', 'entitlements', 'output', 'identity', 'icon', 'iconOutput'],
     vscode: ['root', 'prepare', 'noDependencies', 'output'], cloudflare: ['targets', 'credentialsFile'], hostinger: ['targets', 'credentialsFile'], browser: ['root', 'directory', 'output', 'prepare'],
-    dev: ['root', 'processes'], wait: ['targets'], env: ['directory', 'module', 'environments', 'autoCreate', 'hints'], prisma: ['root', 'envFile', 'variable'], platformio: ['root', 'coreDir'], buildSettings: ['android', 'ios'], vendor: ['root', 'lockFile', 'maxBytes', 'maxExtractedBytes', 'files']
+    dev: ['root', 'processes'], wait: ['targets'], env: ['directory', 'module', 'environments', 'autoCreate', 'hints'], prisma: ['root', 'envFile', 'variable'], bunny: ['update'], platformio: ['root', 'coreDir'], buildSettings: ['android', 'ios'], vendor: ['root', 'lockFile', 'maxBytes', 'maxExtractedBytes', 'files']
   }
   if (data.defaultEnvironment !== undefined) requireValue(typeof data.defaultEnvironment === 'string' && /^[a-zA-Z][\w-]*$/u.test(data.defaultEnvironment), 'defaultEnvironment must be an environment name')
   const keys = (entry: unknown, allowed: string[], label: string) => {
@@ -166,6 +166,14 @@ export function validateConfig(value: unknown): Config {
   if (config.env) {
     requireValue(typeof config.env.module === 'string' && config.env.module.length > 0, 'env.module must be a non-empty string')
     for (const field of ['environments', 'autoCreate'] as const) if (config.env[field] !== undefined) requireValue(Array.isArray(config.env[field]) && config.env[field].every(x => typeof x === 'string' && /^[a-zA-Z][\w-]*$/u.test(x)), `env.${field} must be an array of environment names`)
+  }
+  if (config.bunny?.update !== undefined) {
+    requireValue(config.bunny.update && typeof config.bunny.update === 'object' && !Array.isArray(config.bunny.update), 'bunny.update must map environment names to steps')
+    for (const [environment, steps] of Object.entries(config.bunny.update)) {
+      requireValue(/^[a-zA-Z][\w-]*$/u.test(environment), 'bunny.update environment names must be plain identifiers')
+      requireValue(steps && typeof steps === 'object' && !Array.isArray(steps), `bunny.update.${environment} must be an object`)
+      for (const step of ['inspect', 'publish', 'connect', 'verify'] as const) validateCommand((steps as unknown as Record<string, unknown>)[step])
+    }
   }
   if (config.prisma) requireValue(typeof config.prisma.envFile === 'string' && config.prisma.envFile.length > 0, 'prisma.envFile must be a non-empty string')
   if (config.prisma?.variable !== undefined) requireValue(typeof config.prisma.variable === 'string' && /^[A-Za-z_]\w*$/u.test(config.prisma.variable), 'prisma.variable must be an environment variable name')

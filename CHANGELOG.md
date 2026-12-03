@@ -2,6 +2,10 @@
 
 Behavior that consumers can notice. Pin an exact version and read the relevant entry before upgrading.
 
+## 0.13.1
+
+- Added `bunny update --env <name>`: a routine update of a running Bunny route, ordered by the project's own steps from `bunny.update.<env>`. It reads the route first (the `inspect` step prints one JSON line with `state`, `settings` and `rules`), refuses a parked or unprovisioned route and active rule drift before anything is written, runs `publish`, runs `connect` only when settings drifted, and then runs `verify`. Protected environments need `--allow-production`. **Behavior change:** none for existing commands. Not tested against a live Bunny account; the tests use a fake runner and synthetic steps.
+
 ## 0.13.0
 
 - Added Worker commands that need no production approval, for projects that keep Wrangler's local tooling behind scripts: `cloudflare migrate-d1 --local` (local D1 migrations), `cloudflare seed-d1` (runs the target's `d1Seed` SQL file against the **local** database only), `cloudflare types [--check]` (`wrangler types`, writing or verifying the target's `typesFile`), `cloudflare check-worker` (`wrangler deploy --dry-run`: builds and validates the bundle, uploads nothing) and `cloudflare backup-d1 --output <file>` (`wrangler d1 export --remote` into a new file inside the project; `--force` replaces one; `{timestamp}` in the path becomes a file-name-safe UTC time; the remote database is only read). New target fields: `d1Seed` and `typesFile`. Remote `migrate-d1` without `--local` behaves as before.

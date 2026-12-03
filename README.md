@@ -181,6 +181,7 @@ Each command below starts with `rds`. Configure only the modules you use.
 | Hostinger | `hostinger setup`, `deploy`, `status` |
 | Hosting reset | `hosting reset`, `drop`, `recreate` (destructive, unprotected environments only) |
 | Browser extensions | `browser package` |
+| Bunny backup route | `bunny update` (steps from `bunny.update.<env>`) |
 | Local development | `dev start`, `dev tabs`, `wait tcp`, `wait http`, `env template`, `validate`, `generate`, `check`, `prisma migrate`, `status` |
 | App links | `app-links generate`, `check` |
 | Pinned downloads | `vendor update`, `install`, `lock`, `check` (files, unpacked archives, GitHub release assets) |

@@ -1,6 +1,7 @@
 export type Command = readonly [string, ...string[]]
 export type Hooks = { prepare?: Command[]; prepareByEnv?: Record<string, Command[]>; build?: Command; buildByPlatform?: Partial<Record<'android' | 'ios', Command>>; environment?: Record<string, string>; environmentByPlatform?: Partial<Record<'android' | 'ios', Record<string, string>>>; afterBuild?: Command[]; afterSync?: Command[]; verify?: Command[] }
 export type Flags = Record<string, string | boolean>
+export interface BunnyUpdateSteps { inspect: Command; publish: Command; connect: Command; verify: Command }
 /** `prefix` streams each output line with that prefix instead of inheriting stdio (used by concurrent runs). */
 export interface Invocation { command: string; args: string[]; cwd: string; env?: NodeJS.ProcessEnv; input?: string; capture?: boolean; label?: string; timeout?: number; signal?: AbortSignal; prefix?: string; /** Start the program in the background and return once it launched; its output and exit status are not observed (used to open terminal windows). */ detached?: boolean; /** Defaults to [0]; only opt into a tool's documented nonzero success convention. */ successExitCodes?: readonly number[]; /** Defaults to true; explicit GUI launches can request a visible window. */ windowsHide?: boolean; /** Do not hand a terminal to the program: its input is empty unless it is already a pipe or a file, or `input` is set. */ closeStdin?: boolean }
 export interface Result { stdout: string; stderr: string }
@@ -71,6 +72,8 @@ export interface Config {
   wait?: { targets: Record<string, WaitTarget> };
   env?: { directory?: string; module: string; environments?: string[]; autoCreate?: string[]; hints?: { template?: string; generate?: string } };
   prisma?: { root?: string; envFile: string; variable?: string };
+  /** `rds bunny update --env <name>`: per environment, four argv steps. `inspect` prints one JSON line {"state":"live"|"parked"|"missing","settings":boolean,"rules":boolean}; `publish` runs only for a live route without rule drift; `connect` runs only when `settings` is true; `verify` runs last. `{env}` becomes the environment. */
+  bunny?: { update?: Record<string, BunnyUpdateSteps> };
   /** `root` is the directory with platformio.ini. `coreDir` becomes PLATFORMIO_CORE_DIR unless the environment already sets it (absolute, or relative to the config root). */
   platformio?: { root?: string; coreDir?: string };
   media?: MediaConfig;

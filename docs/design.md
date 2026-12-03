@@ -26,6 +26,7 @@ The CLI separates workflows by project kind. A change for a Swift bundle should 
 | [src/extensions.ts](../src/extensions.ts) / [src/cloudflare.ts](../src/cloudflare.ts) | Extension publication and explicit deployment targets |
 | [src/cloudflare-releases.ts](../src/cloudflare-releases.ts) | Scoped deployment reads and transitions, and SELECT-only D1 migration inspection |
 | [src/dev.ts](../src/dev.ts) / [src/wait.ts](../src/wait.ts) | Concurrent prefixed dev processes and TCP/HTTP readiness waits |
+| [src/bunny-update.ts](../src/bunny-update.ts) | Ordered routine update of a Bunny route from the project's steps: read, refuse, publish, conditional connect, verify |
 | [src/env.ts](../src/env.ts) / [src/prisma.ts](../src/prisma.ts) | Per-environment file lifecycle around a project module, and Prisma migrations from a generated file |
 | `test/` (repository checkout) | Synthetic consumer fixtures and regression tests |
 | `scripts/smoke-package.mjs` (repository checkout) | Packed distribution/API/CLI consumer checks |

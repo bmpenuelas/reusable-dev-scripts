@@ -28,6 +28,7 @@ test('every public command can plan without writes, subprocesses or credential v
     wait: { targets: { database: { host: '127.0.0.1', port: 9 }, api: { variable: 'URL_NOT_SET', envFile: 'never-read.env', status: 204, marker: { header: 'x-release', value: 'NEVER_EXECUTE_OR_LOG_SECRET' } } } },
     env: { module: 'scripts/environments.mjs' },
     prisma: { envFile: '.env.{env}' },
+    bunny: { update: { staging: { inspect: ['node', '-e', 'NEVER_EXECUTE_OR_LOG_SECRET'], publish: ['node', '-e', ''], connect: ['node', '-e', ''], verify: ['node', '-e', ''] } } },
     platformio: { root: '.' },
     media: { platforms: ['android'], locales: ['en'], capture: { module: 'scripts/never-loaded.mjs', baseUrl: 'http://localhost:5173', scenes: [{ id: 'home', viewport: { width: 400, height: 800 } }] } }
   }
@@ -44,6 +45,7 @@ test('every public command can plan without writes, subprocesses or credential v
     if (command === 'cloudflare backup-d1') args.push('--output', 'backups/never-written.sql')
     if (command === 'electron notarize') args.push('--profile', 'fixture-profile', '--preflight')
     if (command.startsWith('env ') || command.startsWith('prisma ')) args.push('--env', 'staging')
+    if (command === 'bunny update') args.push('--env', 'staging')
     if (command === 'exec') args.push('--', 'node', '-e', 'NEVER_EXECUTE_OR_LOG_SECRET')
     if (command === 'store run') args.push('--', 'lanes')
     if (command === 'android inspect') args.push('--artifact', 'never-built.apk')

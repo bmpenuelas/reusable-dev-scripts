@@ -45,6 +45,7 @@ Under `--non-interactive`, tools and hooks receive `CI=true` and are not handed 
 | `cloudflare setup-pages`, `promote`, `rollback`, `hostinger setup`, `deploy` | Require `--yes`, as always | Approves |
 | `hosting reset`, `drop`, `recreate` | Require all three confirmation flags, as always | One of the three |
 | `prisma migrate` | A protected environment requires `--confirm-host` | Not accepted |
+| `bunny update` | A protected environment requires `--allow-production` and runs its `production.verify` hooks first | Not accepted |
 | `vscode package`, `publish` | Refuses a missing `repository` field, the `*` activation event or a missing license file before any version bump; other `vsce` questions are answered "no" | Passes `--allow-missing-repository`, `--allow-star-activation` and `--skip-license`; never supplies a token |
 | `capacitor live`, `capacitor screenshots --action open` | Require `--device` | Not accepted |
 | `capacitor screenshots --action capture` | Rejects `--guided` | Not accepted |
@@ -345,6 +346,19 @@ export const outputs = (env, config) => [{ path: `.env.${env}`, content: `API_UR
 `prisma: { root?, envFile, variable? }`. The database URL is read from `variable` (default `DATABASE_URL`) in `envFile`, a dotenv path relative to the config root where `{env}` becomes the environment. Generate that file first, for example with `rds env generate`. `migrate` runs `prisma migrate deploy` and `status` runs `prisma migrate status` from `root`, using the project's own `prisma` package. The URL is handed to Prisma through its environment, never logged; the host is shown.
 
 `migrate` is a mutation guard: a protected environment needs `--allow-production` and passes the production verification hooks. It then needs the database host as confirmation, either typed at the prompt or given as `--confirm-host`; without a terminal or with `--non-interactive` the flag is required. A host that does not match stops the command before Prisma starts. Local development databases keep using your own `prisma migrate dev` script. Dry-run plans without reading anything beyond the environment file.
+
+### Bunny route update
+
+`rds bunny update --env <name> [--allow-production] [--dry-run]`
+
+`bunny.update.<env>` holds four argv steps; `{env}` becomes the environment and `{root}` the config root. `inspect` runs read-only and must print one JSON line, the last non-empty line of its output: `{"state":"live"|"parked"|"missing","settings":boolean,"rules":boolean}`. rds then:
+
+1. refuses a `parked` or `missing` route, and a route with `rules: true`, before anything is written;
+2. runs `publish`;
+3. runs `connect` only when `settings` is `true`, otherwise prints that it was skipped;
+4. runs `verify`.
+
+Each step stops the command on failure. A protected environment needs `--allow-production` and passes `production.verify` before `inspect`. `--dry-run` lists every step through the plan and runs none, including `inspect`. rds never calls a provider itself: the steps are the project's own commands, so the zone name and the checks are the project's policy.
 
 ### PlatformIO
 

@@ -347,6 +347,7 @@ export default {
   dev: { processes: [{ name: 'api', command: ['npm', 'run', 'dev', '--workspace', 'backend'] }] },
   wait: { targets: { database: { variable: 'DATABASE_URL', envFile: 'backend/.env' } } },
   prisma: { root: 'backend', envFile: 'backend/.env.{env}' },
+  bunny: { update: { staging: { inspect: ['npm', 'run', 'staging:bunny', '--', 'update-state'], publish: ['npm', 'run', 'staging:bunny', '--', 'deploy', '--confirm', 'example-zone'], connect: ['npm', 'run', 'staging:bunny', '--', 'apply', '--confirm', 'example-zone', '--approve-proxy'], verify: ['npm', 'run', 'staging:bunny', '--', 'test', '--live'] } } },
   platformio: { root: 'firmware' },
   production: { environments: ['production'], verify: [['rds', 'env', 'check', '--env', '{env}']] },
 }

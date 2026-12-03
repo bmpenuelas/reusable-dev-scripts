@@ -27,6 +27,7 @@ import { checkLocaleRegistration, registerLocales } from './locale-registration.
 import { androidInspect } from './apk.js'
 import { firmwareSize } from './firmware-size.js'
 import { vendor } from './vendor.js'
+import { bunnyUpdate } from './bunny-update.js'
 import type { Flags, Runner } from './types.js'
 
 type OptionKind = 'boolean' | 'string'
@@ -79,6 +80,7 @@ export const commands: Record<string, string[]> = {
   'cloudflare promote': ['target', 'version-id', 'yes'], 'cloudflare rollback': ['target', 'version-id', 'deployment-id', 'yes'],
   'cloudflare deploy-worker': ['target', 'yes'], 'cloudflare migrate-d1': ['target', 'yes', 'local'], 'cloudflare seed-d1': ['target'], 'cloudflare backup-d1': ['target', 'output', 'force'], 'cloudflare types': ['target', 'check'], 'cloudflare check-worker': ['target'], 'cloudflare deploy-pages': ['target', 'branch'], 'cloudflare push-secrets': ['target', 'secrets-file', 'yes', 'group'],
   'browser package': ['output'],
+  'bunny update': [],
   'dev start': ['with'], 'dev tabs': ['with'], 'wait tcp': ['target', 'timeout'], 'wait http': ['target', 'timeout'],
   'env template': [], 'env validate': [], 'env generate': [], 'env check': [],
   'prisma migrate': ['confirm-host'], 'prisma status': [],
@@ -95,6 +97,7 @@ const describedHelp: Record<string, string> = {
   'android inspect': 'Read package, version, SDK levels and permissions from an APK with aapt2. --format text (default) or json.',
   'electron check-signing-identity': 'Check on macOS that the Developer ID Application identity named by --identity or CSC_NAME is installed. Signs nothing.',
   'esp32 check-size': 'Compare a built ESP32 binary with its app partitions: --artifact <firmware.bin> --partitions <partitions.csv>, optionally --slot <name> and --min-free-bytes <n>. --format text (default) or json.',
+  'bunny update': 'Routine update of a live Bunny route for --env <name>. Reads the route first (the inspect step), refuses a parked or unprovisioned route and rule drift, publishes, connects settings only on drift, then verifies. The steps are bunny.update.<env> in the configuration; rds runs no provider call itself. Production needs --allow-production.',
   'app-links generate': 'Write assetlinks.json and apple-app-site-association from the appLinks configuration. Deploys nothing.',
   'app-links check': 'Read-only: compare both association files with the appLinks configuration.',
   'vendor update': 'Download the configured files, archives (unpacked) and GitHub release assets over HTTPS, write them and pin their SHA-256 in the lock file. The only command that trusts new content: review the diff. --only <path,...> limits it.',
@@ -200,6 +203,7 @@ export async function main(argv: string[], runner?: Runner, log: (message: strin
     case 'hosting': await hostingReset(ctx, undefined, undefined, action as 'reset' | 'drop' | 'recreate'); break
     case 'hostinger': await hostinger(ctx, action!); break
     case 'browser': await browserPackage(ctx); break
+    case 'bunny': await bunnyUpdate(ctx); break
     case 'dev': if (action === 'tabs') await devTabs(ctx); else await devStart(ctx); break
     case 'wait': if (action === 'http') await waitHttp(ctx); else await waitTcp(ctx); break
     case 'env': await env(ctx, action!); break
