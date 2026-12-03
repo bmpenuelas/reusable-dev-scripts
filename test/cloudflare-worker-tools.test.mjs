@@ -6,8 +6,8 @@ import { cloudflare } from '../dist/cloudflare.js'
 import { validateConfig } from '../dist/config.js'
 import { fixture } from './helpers.mjs'
 
-// Never let an operator's real tokens enter fixtures or assertions.
-for (const key of ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID']) delete process.env[key]
+// Never let an operator's real tokens, or a CI runner's own CI=true, enter fixtures or assertions.
+for (const key of ['CI', 'RDS_NON_INTERACTIVE', 'CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID']) delete process.env[key]
 
 const worker = (overrides = {}) => ({ kind: 'worker', root: 'api', config: 'wrangler.jsonc', d1Database: 'app-db', d1Seed: 'seed/dev.sql', typesFile: 'worker-configuration.d.ts', accountId: 'a'.repeat(32), ...overrides })
 async function setup(target = worker(), flags = { env: 'staging' }, extra = {}) {

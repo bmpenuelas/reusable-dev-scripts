@@ -11,6 +11,8 @@ import { validateConfig } from '../dist/config.js'
 import { extractArchive, globToRegExp } from '../dist/archive.js'
 import { fixture } from './helpers.mjs'
 
+for (const key of ['CI', 'RDS_NON_INTERACTIVE', 'GITHUB_TOKEN']) delete process.env[key]
+
 const sha = value => createHash('sha256').update(value).digest('hex')
 /** A minimal ustar writer for tests: [{ name, data, mode, type }] -> .tar.gz bytes. */
 function tarGz(entries) {

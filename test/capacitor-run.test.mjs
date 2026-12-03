@@ -6,6 +6,9 @@ import { validateConfig } from '../dist/config.js'
 import { capacitorLive, capacitorRun } from '../dist/capacitor.js'
 import { fixture } from './helpers.mjs'
 
+// A CI runner sets CI=true, which would make every run unattended.
+for (const key of ['CI', 'RDS_NON_INTERACTIVE']) delete process.env[key]
+
 const config = (live = {}) => ({ version: 1, capacitor: { platforms: ['android', 'ios'], live } })
 const cap = f => f.ctx.plan.filter(step => step.command === 'cap')
 

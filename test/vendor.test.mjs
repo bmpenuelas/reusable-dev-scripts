@@ -8,6 +8,8 @@ import { vendor } from '../dist/vendor.js'
 import { validateConfig } from '../dist/config.js'
 import { fixture } from './helpers.mjs'
 
+for (const key of ['CI', 'RDS_NON_INTERACTIVE', 'GITHUB_TOKEN']) delete process.env[key]
+
 const sha = text => createHash('sha256').update(text).digest('hex')
 const A = 'https://cdn.example.test/a.js', B = 'https://cdn.example.test/skins/b.js?token=never-print-this'
 /** A web server in memory: url -> body, or { status, location } for a redirect. Records every request. */
