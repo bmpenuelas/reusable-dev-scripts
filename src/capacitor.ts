@@ -3,12 +3,13 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { request } from 'node:https'
 import { isIP } from 'node:net'
+import { networkInterfaces } from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
-import { requireValue } from './runtime.js'
+import { Failure, requireValue } from './runtime.js'
 import { vueBuild } from './vue.js'
 import { versions } from './versions.js'
 import { locales, capacitorAssets } from './images.js'
-import { androidEnvironment } from './android.js'
+import { androidEnvironment, device } from './android.js'
 import type { Context } from './context.js'
 
 export function platforms(ctx: Context): ('android' | 'ios')[] {
@@ -59,6 +60,27 @@ export async function capacitorPrepare(ctx: Context) {
   await versions(ctx)
   await capacitorSync(ctx, 'sync', true)
 }
+/** The first non-internal private IPv4 address of this machine, for a phone on the same network. */
+function privateAddress(): string {
+  for (const addresses of Object.values(networkInterfaces())) for (const address of addresses ?? []) {
+    if (address.family === 'IPv4' && !address.internal && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/u.test(address.address)) return address.address
+  }
+  throw new Failure('No private IPv4 address was found for --host auto; pass --host <address>')
+}
+/** Builds the web app, syncs it and runs the native app on one device: `--device <id>` or, on Android, `--physical`. */
+export async function capacitorRun(ctx: Context) {
+  const root = ctx.moduleRoot('capacitor'), config = ctx.section('capacitor'), targets = platforms(ctx)
+  requireValue(targets.length === 1, 'Run needs one --platform')
+  const platform = targets[0]!
+  requireValue(platform !== 'ios' || process.platform === 'darwin' || ctx.dryRun, 'Running an iOS app requires macOS')
+  requireValue(platform === 'android' || !ctx.boolean('physical'), '--physical only selects Android devices; name an iOS device with --device')
+  // Without a named device Capacitor asks, which nobody can answer unattended.
+  requireValue(ctx.interaction !== 'never' || ctx.flags.device || ctx.boolean('physical'), 'Pass --device or --physical with --non-interactive')
+  const target = platform === 'android' && (ctx.flags.device || ctx.boolean('physical')) ? await device(ctx) : ctx.flags.device ? ctx.string('device') : undefined
+  await capacitorSync(ctx)
+  const env = { ...androidEnvironment(ctx), ...ctx.environmentValues({ ...config.environment, ...config.environmentByPlatform?.[platform] }, platform) }
+  await ctx.run('cap', ['run', platform, '--no-sync', ...(target ? ['--target', target] : [])], { cwd: root, env, label: `Run ${platform} on a device` })
+}
 async function ready(url: string, ca?: Buffer): Promise<boolean> {
   if (url.startsWith('http:')) return fetch(url, { signal: AbortSignal.timeout(1500) }).then(r => r.ok).catch(() => false)
   return new Promise(resolve => {
@@ -71,7 +93,10 @@ export async function capacitorLive(ctx: Context) {
   const config = ctx.section('capacitor'), root = ctx.moduleRoot('capacitor'), targets = platforms(ctx)
   requireValue(targets.length === 1, 'Live reload requires one --platform')
   const platform = targets[0]!, live = config.live
-  const host = ctx.string('host', live?.host ?? '127.0.0.1'), port = Number(ctx.string('port', String(live?.port ?? 5173)))
+  // Capacitor asks which device to use unless exactly one exists.
+  requireValue(ctx.interaction !== 'never' || ctx.flags.device, 'Pass --device with --non-interactive')
+  const requested = ctx.string('host', live?.host ?? '127.0.0.1')
+  const host = requested === 'auto' ? privateAddress() : requested, port = Number(ctx.string('port', String(live?.port ?? 5173)))
   requireValue(Number.isInteger(port) && port > 0 && port < 65536 && /^[a-zA-Z0-9.-]+$/u.test(host), 'Invalid live-reload host/port')
   const https = ctx.boolean('https') || live?.https === true
   const local = host === 'localhost' || isIP(host) === 4 && /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/u.test(host)
@@ -79,10 +104,13 @@ export async function capacitorLive(ctx: Context) {
   if (!ctx.boolean('skip-sync')) await capacitorSync(ctx)
   const controller = new AbortController(), url = `${https ? 'https' : 'http'}://${host}:${port}`
   let failure: unknown
-  const server = ctx.run('vite', ['--host', host, '--port', String(port), '--strictPort'], { cwd: root, signal: controller.signal, label: 'Live-reload Vite server' }).then(() => { if (!ctx.dryRun && !controller.signal.aborted) failure = new Error('Live-reload server exited') }).catch(error => { failure = error })
+  // An already running dev server can be used as it is (it keeps running when this command ends).
+  const ca = live?.ca && !ctx.dryRun ? await readFile(ctx.path(live.ca)) : undefined
+  const reuse = !ctx.dryRun && (ctx.boolean('reuse-server') || live?.reuseServer === true) && await ready(url, ca)
+  if (reuse) ctx.log(`[rds] Using the dev server that already answers at ${url}`)
+  const server = reuse ? Promise.resolve() : ctx.run('vite', ['--host', host, '--port', String(port), '--strictPort'], { cwd: root, signal: controller.signal, label: 'Live-reload Vite server' }).then(() => { if (!ctx.dryRun && !controller.signal.aborted) failure = new Error('Live-reload server exited') }).catch(error => { failure = error })
   try {
     if (!ctx.dryRun) {
-      const ca = live?.ca ? await readFile(ctx.path(live.ca)) : undefined
       const deadline = Date.now() + (live?.timeout ?? 60_000)
       while (!(await ready(url, ca))) { if (failure) throw failure; requireValue(Date.now() < deadline, 'Live-reload server readiness timed out'); await delay(200) }
       if (failure) throw failure
@@ -92,8 +120,8 @@ export async function capacitorLive(ctx: Context) {
     if (https) args.push('--https')
     if (platform === 'android' && /^(127\.|localhost$)/u.test(host)) args.push('--forwardPorts', `${port}:${port}`)
     await ctx.run('cap', args, { cwd: root, env: { ...androidEnvironment(ctx), ...ctx.environmentValues({ ...config.environment, ...config.environmentByPlatform?.[platform] }, platform) }, label: `Run ${platform} with live reload` })
-    // Capacitor exits after installing. Keep the server alive until it is interrupted.
-    await server
+    // Capacitor exits after installing. Keep the server alive until it is interrupted (a reused one is not ours to keep).
+    if (!reuse) await server
     if (failure && !controller.signal.aborted) throw failure
   } finally { controller.abort(); await server }
 }

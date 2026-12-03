@@ -6,7 +6,7 @@ export default defineConfig({
     credentialsFile: '.secrets/deployment.env',
     targets: {
       web: { kind: 'pages', directory: 'web/dist', projectName: 'example-app' },
-      worker: { kind: 'worker', root: 'worker', config: 'wrangler.jsonc', d1Database: 'example-db' },
+      worker: { kind: 'worker', root: 'worker', config: 'wrangler.jsonc', d1Database: 'example-db', d1Seed: 'seed/dev.sql', typesFile: 'worker-configuration.d.ts' },
     },
   },
   hostinger: {

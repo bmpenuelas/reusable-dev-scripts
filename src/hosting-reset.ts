@@ -2,6 +2,7 @@ import { readFile, mkdir, mkdtemp } from 'node:fs/promises'
 import { posix } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { credentials, environmentFile, payload, record, remoteJson, rows } from './remote.js'
+import { ask, confirm, notConfirmed } from './interaction.js'
 import { outputPath, requireValue, writeChanged } from './runtime.js'
 import type { Context } from './context.js'
 
@@ -11,6 +12,20 @@ interface ResetState {
   domain: string; username: string; phase: number; startedAt: string; pagesDomain?: string; keepPages?: boolean;
 }
 const domainPattern = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9-]+$/u
+
+/**
+ * All three confirmation flags, or under --interactive the typed names. A flag with a wrong value is never asked over.
+ * Typing both names is the approval; when a name came from a flag, --yes or a question is still needed.
+ */
+async function confirmTargets(ctx: Context, mode: string, domain: string, project: string) {
+  const yes = ctx.boolean('yes'), host = ctx.string('confirm-host'), name = ctx.string('confirm-project')
+  if (yes && host === domain && name === project) return
+  requireValue(ctx.interaction === 'interactive' && (!host || host === domain) && (!name || name === project), 'Reset requires --yes --confirm-host EXACT_DOMAIN --confirm-project EXACT_PROJECT')
+  const effect = mode === 'recreate' ? 'recreates the dropped resources' : `permanently deletes the website, its database and cron jobs${ctx.boolean('keep-pages') ? '' : ' and the Pages project'}`
+  if (!host) requireValue(await ask(ctx, `Hosting ${mode} in ${ctx.environment} ${effect}. Type the website domain ${domain} to confirm: `) === domain, notConfirmed)
+  if (!name) requireValue(await ask(ctx, `Type the Pages project ${project} to confirm: `) === project, notConfirmed)
+  if (!yes && (host || name)) await confirm(ctx, `Run hosting ${mode} on ${domain} and ${project}?`)
+}
 
 /** Destructive resource recreation, never a subscription/account reset. No deployment of consumer code here. */
 export async function hostingReset(ctx: Context, fetcher: typeof fetch = fetch, sleep = (ms: number) => delay(ms), mode: 'reset' | 'drop' | 'recreate' = 'reset') {
@@ -41,7 +56,7 @@ export async function hostingReset(ctx: Context, fetcher: typeof fetch = fetch, 
     return
   }
   const check = ctx.boolean('check')
-  requireValue(check || (ctx.boolean('yes') && ctx.string('confirm-host') === h.domain && ctx.string('confirm-project') === c.projectName), 'Reset requires --yes --confirm-host EXACT_DOMAIN --confirm-project EXACT_PROJECT')
+  if (!check) await confirmTargets(ctx, mode, h.domain, c.projectName)
   const hs = await credentials(ctx, ctx.config.hostinger?.credentialsFile), cs = await credentials(ctx, ctx.config.cloudflare?.credentialsFile)
   const ht = hs.HOSTINGER_API_TOKEN, ct = cs.CLOUDFLARE_API_TOKEN, account = c.accountId ?? cs.CLOUDFLARE_ACCOUNT_ID
   requireValue(ht && ct && account && /^[a-fA-F0-9]{32}$/u.test(account), 'Reset needs both provider tokens and the Cloudflare account ID')

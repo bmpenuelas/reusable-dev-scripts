@@ -37,10 +37,13 @@ export async function screenshots(ctx: Context) {
     return
   }
   if (action === 'open') {
+    // Capacitor asks which device to use unless exactly one exists.
+    requireValue(ctx.interaction !== 'never' || ctx.flags.device, 'Pass --device with --non-interactive')
     await capacitorSync(ctx)
     await ctx.run('cap', ['run', platform, '--no-sync', ...(ctx.flags.device ? ['--target', ctx.string('device')] : [])], { cwd: root, label: 'Open screenshot app' })
     return
   }
+  requireValue(!ctx.boolean('guided') || ctx.interaction !== 'never', '--guided asks for capture names; omit it with --non-interactive')
   const id = platform === 'android' ? await device(ctx) : await simulator(ctx)
   const capture = async (name: string) => {
     requireValue(/^[\w-]+$/u.test(name), 'Screenshot name may contain only letters, digits, underscores and hyphens')

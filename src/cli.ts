@@ -4,7 +4,7 @@ import { Context } from './context.js'
 import { loadConfig } from './config.js'
 import { requireValue } from './runtime.js'
 import { vueBuild } from './vue.js'
-import { capacitorSync, capacitorOpen, capacitorPrepare, capacitorLive } from './capacitor.js'
+import { capacitorSync, capacitorOpen, capacitorPrepare, capacitorLive, capacitorRun } from './capacitor.js'
 import { versions } from './versions.js'
 import { capacitorAssets, locales } from './images.js'
 import { androidBuild, androidInstall, androidStartAdb } from './android.js'
@@ -26,14 +26,15 @@ import { appLinks } from './app-links.js'
 import { checkLocaleRegistration, registerLocales } from './locale-registration.js'
 import { androidInspect } from './apk.js'
 import { firmwareSize } from './firmware-size.js'
+import { vendor } from './vendor.js'
 import type { Flags, Runner } from './types.js'
 
 type OptionKind = 'boolean' | 'string'
-const globalOptions: Record<string, OptionKind> = { cwd: 'string', config: 'string', env: 'string', 'dry-run': 'boolean', 'allow-production': 'boolean', banner: 'boolean', 'no-banner': 'boolean', help: 'boolean' }
+const globalOptions: Record<string, OptionKind> = { cwd: 'string', config: 'string', env: 'string', 'dry-run': 'boolean', 'allow-production': 'boolean', banner: 'boolean', 'no-banner': 'boolean', interactive: 'boolean', 'non-interactive': 'boolean', help: 'boolean' }
 const options: Record<string, OptionKind> = Object.fromEntries([
   ...['version-id', 'deployment-id', 'build-id'].map(key => [key, 'string'] as const),
-  ...['platform', 'mode', 'bump', 'host', 'port', 'configuration', 'format', 'device', 'artifact', 'action', 'output', 'input', 'name', 'scope', 'version-code', 'text', 'only', 'track', 'status', 'groups', 'registry', 'arch', 'profile', 'target', 'branch', 'timeout', 'with', 'confirm-host', 'confirm-project', 'secrets-file', 'assets', 'locales', 'scenes', 'hostinger-target', 'pages-target', 'staple', 'kind', 'identity', 'partitions', 'slot', 'min-free-bytes'].map(key => [key, 'string'] as const),
-  ...['open', 'skip-build', 'skip-typecheck', 'check', 'bump-build', 'https', 'skip-sync', 'clean', 'reveal', 'physical', 'replace', 'force', 'guided', 'strict', 'all-locales', 'include-changelogs', 'testflight-only', 'no-dependencies', 'unsigned', 'preflight', 'yes', 'resume', 'keep-pages'].map(key => [key, 'boolean'] as const),
+  ...['platform', 'mode', 'bump', 'host', 'port', 'configuration', 'format', 'device', 'artifact', 'action', 'output', 'input', 'name', 'scope', 'version-code', 'text', 'only', 'track', 'status', 'groups', 'registry', 'arch', 'profile', 'target', 'branch', 'timeout', 'with', 'confirm-host', 'confirm-project', 'secrets-file', 'group', 'assets', 'locales', 'scenes', 'hostinger-target', 'pages-target', 'staple', 'kind', 'identity', 'partitions', 'slot', 'min-free-bytes'].map(key => [key, 'string'] as const),
+  ...['open', 'skip-build', 'skip-typecheck', 'check', 'bump-build', 'https', 'skip-sync', 'clean', 'reveal', 'physical', 'replace', 'force', 'guided', 'strict', 'all-locales', 'include-changelogs', 'testflight-only', 'no-dependencies', 'unsigned', 'preflight', 'yes', 'resume', 'keep-pages', 'local', 'reuse-server'].map(key => [key, 'boolean'] as const),
   ...Object.entries(globalOptions)
 ])
 export const commands: Record<string, string[]> = {
@@ -43,7 +44,8 @@ export const commands: Record<string, string[]> = {
   'capacitor sync': ['platform', 'open', 'skip-build', 'mode', 'skip-typecheck'],
   'capacitor copy': ['platform', 'open', 'skip-build', 'mode', 'skip-typecheck'],
   'capacitor open': ['platform'],
-  'capacitor live': ['platform', 'device', 'host', 'port', 'https', 'skip-sync', 'skip-build', 'mode', 'skip-typecheck'],
+  'capacitor live': ['platform', 'device', 'host', 'port', 'https', 'skip-sync', 'skip-build', 'reuse-server', 'mode', 'skip-typecheck'],
+  'capacitor run': ['platform', 'device', 'physical', 'skip-build', 'mode', 'skip-typecheck'],
   'capacitor versions': ['platform', 'check', 'bump', 'bump-build'],
   'capacitor prepare': ['platform', 'bump', 'open', 'mode', 'skip-typecheck'],
   'capacitor assets': ['check', 'platform'],
@@ -60,12 +62,13 @@ export const commands: Record<string, string[]> = {
   'store upload-listing': ['platform', 'only', 'include-changelogs', 'all-locales'],
   'store upload-build': ['platform', 'track', 'status', 'groups', 'testflight-only', 'all-locales'],
   'store pull': ['platform'], 'store doctor': ['platform'], 'store verify': ['platform', 'scope', 'version-code'],'store run': [],
-  'vscode package': ['output', 'no-dependencies'], 'vscode publish': ['output', 'registry', 'bump', 'no-dependencies'],
+  'vscode package': ['output', 'no-dependencies', 'yes'], 'vscode publish': ['output', 'registry', 'bump', 'no-dependencies', 'yes'],
   'electron dev': [], 'electron assets': ['check'], 'electron clean': [], 'electron build': ['platform', 'arch', 'format', 'clean', 'unsigned'],
   'electron notarize': ['artifact', 'staple', 'profile', 'preflight'],
   'electron check-signing-identity': ['identity'],
   'esp32 check-size': ['artifact', 'partitions', 'slot', 'min-free-bytes', 'format'],
   'app-links generate': [], 'app-links check': [],
+  'vendor update': ['only'], 'vendor install': ['only'], 'vendor lock': ['only'], 'vendor check': [],
   'swift icons': [], 'swift bundle': ['open'],
   'cloudflare setup-pages': ['target', 'yes'],
   'hosting reset': ['hostinger-target', 'pages-target', 'confirm-host', 'confirm-project', 'output', 'check', 'yes', 'resume'],
@@ -74,7 +77,7 @@ export const commands: Record<string, string[]> = {
   'hostinger setup': ['target', 'yes'], 'hostinger deploy': ['target', 'yes'], 'hostinger status': ['target', 'build-id'],
   'cloudflare status': ['target', 'branch'], 'cloudflare d1-status': ['target'],
   'cloudflare promote': ['target', 'version-id', 'yes'], 'cloudflare rollback': ['target', 'version-id', 'deployment-id', 'yes'],
-  'cloudflare deploy-worker': ['target'], 'cloudflare migrate-d1': ['target'], 'cloudflare deploy-pages': ['target', 'branch'], 'cloudflare push-secrets': ['target', 'secrets-file'],
+  'cloudflare deploy-worker': ['target', 'yes'], 'cloudflare migrate-d1': ['target', 'yes', 'local'], 'cloudflare seed-d1': ['target'], 'cloudflare backup-d1': ['target', 'output', 'force'], 'cloudflare types': ['target', 'check'], 'cloudflare check-worker': ['target'], 'cloudflare deploy-pages': ['target', 'branch'], 'cloudflare push-secrets': ['target', 'secrets-file', 'yes', 'group'],
   'browser package': ['output'],
   'dev start': ['with'], 'dev tabs': ['with'], 'wait tcp': ['target', 'timeout'], 'wait http': ['target', 'timeout'],
   'env template': [], 'env validate': [], 'env generate': [], 'env check': [],
@@ -86,6 +89,7 @@ export const commands: Record<string, string[]> = {
 const passthroughCommands = ['exec', 'platformio', 'vue build', 'android build', 'store run']
 /** Commands whose help is one explanatory sentence after the option list. */
 const describedHelp: Record<string, string> = {
+  'capacitor run': 'Build, sync and run the app on one device: --device <id>, or --physical for the only connected physical Android device. Capacitor never asks which device with --non-interactive.',
   'capacitor check-locales': 'Read-only: verify that Android and Xcode declare every configured locale. Needs capacitor.localeRegistration. CFBundleLocalizations must match the iOS locales, or the bundleLocalizations of that Xcode target.',
   'capacitor register-locales': 'Update the Android locale list and manifest, Xcode localizations and CFBundleLocalizations (from the bundleLocalizations of a target that sets it). Writes nothing unless the result passes check-locales.',
   'android inspect': 'Read package, version, SDK levels and permissions from an APK with aapt2. --format text (default) or json.',
@@ -93,12 +97,23 @@ const describedHelp: Record<string, string> = {
   'esp32 check-size': 'Compare a built ESP32 binary with its app partitions: --artifact <firmware.bin> --partitions <partitions.csv>, optionally --slot <name> and --min-free-bytes <n>. --format text (default) or json.',
   'app-links generate': 'Write assetlinks.json and apple-app-site-association from the appLinks configuration. Deploys nothing.',
   'app-links check': 'Read-only: compare both association files with the appLinks configuration.',
+  'vendor update': 'Download the configured files, archives (unpacked) and GitHub release assets over HTTPS, write them and pin their SHA-256 in the lock file. The only command that trusts new content: review the diff. --only <path,...> limits it.',
+  'vendor install': 'Download missing or changed files and refuse any content that differs from the lock. Never changes the lock.',
+  'vendor lock': 'Pin single files that are already on disk, without downloading. Archives and release assets need vendor update.',
+  'vendor check': 'Offline: compare the vendored files with the lock file and report every difference.',
   'wait http': 'Wait for an exact HTTP status and optional response-header marker from a configured wait target. Does not follow redirects.',
   'hostinger status': 'Read the latest or specified Node.js build for the selected site, without checking application health.',
   'cloudflare status': 'Read active Worker traffic or the selected Pages branch deployment, without checking application health.',
   'cloudflare d1-status': 'List pending migrations without applying migrations or initializing the migration table.',
   'cloudflare promote': 'Send 100% of Worker traffic to an existing version. Requires --version-id and --yes; protected environments require --allow-production.',
   'cloudflare rollback': 'Require --yes and --version-id for Workers or --deployment-id for a Pages production deployment. Protected environments require --allow-production. Does not restore backing data.',
+  'cloudflare migrate-d1': 'Apply remote D1 migrations. --yes answers the Wrangler confirmation and is required with --non-interactive. --local applies them to the local database instead, with no approval and no production guard.',
+  'cloudflare seed-d1': 'Run the target\'s d1Seed SQL file against the LOCAL D1 database. It can never write to the remote database.',
+  'cloudflare backup-d1': 'Export the remote D1 database to a new file: --output <file> (inside the project; --force replaces an existing file). Read-only on the remote; the file holds database content.',
+  'cloudflare types': 'Generate the Worker types file with Wrangler, or verify it with --check. Without --env it uses the base target settings and Wrangler\'s top-level configuration.',
+  'cloudflare check-worker': 'Build and validate the Worker bundle without deploying (wrangler deploy --dry-run). Needs no production approval.',
+  'cloudflare deploy-worker': 'Deploy the Worker. With --non-interactive, conflicts with remote changes abort the upload unless --yes is given.',
+  'cloudflare push-secrets': 'Upload allowlisted secrets (--group <name> selects one of the target\'s secretGroups). With --non-interactive, a Worker that cannot be confirmed to exist is not created unless --yes is given.',
 }
 export function parse(argv: string[]) {
   const positional: string[] = [], flags: Flags = {}; let forwarded: string[] = []
@@ -118,13 +133,14 @@ export function parse(argv: string[]) {
   }
   const key = positional.join(' ')
   requireValue(!(flags.banner && flags['no-banner']), 'Use only one of --banner or --no-banner')
+  requireValue(!(flags.interactive && flags['non-interactive']), 'Use only one of --interactive or --non-interactive')
   return { key, flags, forwarded }
 }
 export function help(key = ''): string {
   if (Object.hasOwn(describedHelp, key)) return `rds ${key}\nOptions: ${[...Object.keys(globalOptions), ...commands[key]!].map(x => `--${x}${options[x] === 'string' ? ' <value>' : ''}`).join(' ')}\n${describedHelp[key]}\n`
   if (key.startsWith('hosting ') && commands[key]) return `rds ${key}\nOptions: ${[...Object.keys(globalOptions), ...commands[key]!].map(x => `--${x}${options[x] === 'string' ? ' <value>' : ''}`).join(' ')}\n${key === 'hosting reset' ? 'Permanently delete and recreate' : key === 'hosting drop' ? 'Permanently delete (the database is always discarded)' : 'Continue the drop journal and recreate'} the exact hosted resources. Protected environments are forbidden. Temporary domains change automatically. Consumer deployment remains separate.\n`
   if (key && commands[key]) return `rds ${key}\nOptions: ${[...Object.keys(globalOptions), ...commands[key]!].map(x => `--${x}${options[x] === 'string' ? ' <value>' : ''}`).join(' ')}\n${passthroughCommands.includes(key) ? 'Pass literal tool arguments after --.\n' : ''}${['capacitor sync', 'capacitor copy', 'capacitor prepare'].includes(key) ? 'capacitor.afterBuild runs after each web build, before native sync/copy; --skip-build skips it.\n' : ''}${['capacitor versions', 'capacitor prepare', 'vscode publish'].includes(key) ? '--bump updates the owning package and its existing npm workspace lockfile entry without running npm lifecycle scripts or changing Git.\n' : ''}${['capacitor assets', 'electron assets'].includes(key) ? 'assets.copies paths are relative to the module root; sources stay inside it, destinations may be anywhere inside the config root.\n' : ''}${key === 'android build' ? '--reveal is best-effort; file-manager failure only warns after a verified build.\n' : ''}${key === 'android install' ? 'android.appId must match the APK application ID, including any debug suffix. --replace deletes only that configured package and its data.\n' : ''}${key === 'electron notarize' ? 'A ZIP cannot be stapled: --staple names the .app inside it. --artifact/--staple may use * in the last path segment if it matches exactly one item. Profile: --profile, APPLE_NOTARY_PROFILE, then electron.notaryProfile.\n' : ''}${key === 'store upload-build' ? 'store.hooks.afterBuildUpload runs only after the store accepted the build.\n' : ''}`
-  return `rds — type-specific development and release scripts\n\n${Object.keys(commands).map(x => `  rds ${x}`).join('\n')}\n\nGlobal: --cwd <directory> --config <file> --env <name> --dry-run --allow-production --banner --no-banner\nResult banners default to on; configure output.banners or RDS_BANNERS=0|1.\nUse rds <module> <command> --help for options. Dry-run redacts argv and secret values.\n`
+  return `rds — type-specific development and release scripts\n\n${Object.keys(commands).map(x => `  rds ${x}`).join('\n')}\n\nGlobal: --cwd <directory> --config <file> --env <name> --dry-run --allow-production --banner --no-banner --non-interactive --interactive\n--non-interactive (or RDS_NON_INTERACTIVE=1) does not wait for input; the confirmations rds checks still need their flags, such as --yes.\nTools run through exec, platformio or project hooks are not checked and may answer their own questions, often yes.\n--interactive asks where a missing confirmation flag would otherwise fail.\nResult banners default to on; configure output.banners or RDS_BANNERS=0|1.\nUse rds <module> <command> --help for options. Dry-run redacts argv and secret values.\n`
 }
 export async function main(argv: string[], runner?: Runner, log: (message: string) => void = console.log, onContext?: (ctx: Context) => void): Promise<Context | undefined> {
   if (argv.length === 1 && argv[0] === '--version') { log(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version); return }
@@ -153,6 +169,7 @@ export async function main(argv: string[], runner?: Runner, log: (message: strin
       if (action === 'sync' || action === 'copy') await capacitorSync(ctx, action)
       else if (action === 'open') await capacitorOpen(ctx)
       else if (action === 'live') await capacitorLive(ctx)
+      else if (action === 'run') await capacitorRun(ctx)
       else if (action === 'versions') { if (!ctx.boolean('check')) await ctx.guard(ctx.moduleRoot('capacitor')); await versions(ctx) }
       else if (action === 'prepare') await capacitorPrepare(ctx)
       else if (action === 'assets') await capacitorAssets(ctx)
@@ -174,6 +191,7 @@ export async function main(argv: string[], runner?: Runner, log: (message: strin
       if (log === console.log && flags.format === 'json') ctx.log = message => console.error(message)
       await firmwareSize(ctx, log); break
     case 'app-links': await appLinks(ctx, action === 'check'); break
+    case 'vendor': await vendor(ctx, action!); break
     case 'store': requireValue(!flags.format || flags.format === 'csv', 'Only CSV store export is implemented'); await store(ctx, action!, forwarded); break
     case 'vscode': await vscode(ctx, action!); break
     case 'electron': await electron(ctx, action!); break

@@ -1,10 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { readFile, mkdir } from 'node:fs/promises'
+import { readFile, mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { unzipSync, strFromU8 } from 'fflate'
 import { vscode, browserPackage } from '../dist/extensions.js'
+import { validateConfig } from '../dist/config.js'
 import { cloudflare } from '../dist/cloudflare.js'
 import { electron, electronAssets, swift } from '../dist/desktop.js'
 import sharp from 'sharp'
@@ -12,6 +13,27 @@ import { ownedDirectory } from '../dist/files.js'
 import { store, storeSettings } from '../dist/store.js'
 import { runProcess } from '../dist/runtime.js'
 import { fixture } from './helpers.mjs'
+
+// A developer's own store keys must not leak into the synthetic projects below.
+delete process.env.SUPPLY_JSON_KEY
+delete process.env.APP_STORE_CONNECT_API_KEY_PATH
+
+test('VS Code output accepts {name} and {version}, so VSIX files can live in one ignored folder', async () => {
+  const f = await fixture({ version: 1, vscode: { output: '.vsix/{name}-{version}.vsix' } }, { 'dry-run': true })
+  await f.file('package.json', '{"name":"fixture","version":"2.3.4"}'); await vscode(f.ctx, 'package')
+  assert.equal(f.ctx.plan[0].args[2], join(f.root, '.vsix', 'fixture-2.3.4.vsix'))
+})
+
+test('VS Code creates the output directory that vsce packages into', async () => {
+  const f = await fixture({ version: 1, vscode: {} }, { output: 'artifacts/vsix/example.vsix' })
+  await f.file('package.json', '{"name":"fixture","version":"1.0.0","repository":"https://example.test/r","license":"MIT"}'); await f.file('LICENSE', 'MIT')
+  f.ctx.runner = async step => { assert.ok(existsSync(join(f.root, 'artifacts', 'vsix')), 'the directory exists before vsce runs'); await writeFile(step.args[2], 'vsix'); return { stdout: '', stderr: '' } }
+  await vscode(f.ctx, 'package')
+  assert.ok(existsSync(join(f.root, 'artifacts', 'vsix', 'example.vsix')))
+  const planned = await fixture({ version: 1, vscode: {} }, { output: 'artifacts/vsix/example.vsix', 'dry-run': true })
+  await planned.file('package.json', '{"name":"fixture","version":"1.0.0"}'); await vscode(planned.ctx, 'package')
+  assert.ok(!existsSync(join(planned.root, 'artifacts')), 'a dry run creates nothing')
+})
 
 test('VS Code publishes exactly the same VSIX to both registries', async () => {
   const f = await fixture({ version: 1, vscode: { prepare: [['node', 'compile.mjs']], noDependencies: true } }, { 'dry-run': true, registry: 'all' })
@@ -40,6 +62,49 @@ test('VS Code synchronizes the shared npm lock with the bumped prerelease versio
   assert.deepEqual(f.calls.map(step => step.command), ['npm', 'vsce', 'vsce'])
   assert.equal(f.calls[1].args[2], join(f.root, 'packages/editor/editor-1.2.3.vsix'))
 })
+async function bumpedProject(fail) {
+  const f = await fixture({ version: 1, vscode: {} }, { bump: 'patch', registry: 'all' })
+  const manifest = await f.file('package.json', '{"name":"ext","version":"1.2.3","license":"MIT","repository":"x"}')
+  const lock = await f.file('package-lock.json', '{"name":"ext","version":"1.2.3","lockfileVersion":3,"packages":{"":{"name":"ext","version":"1.2.3"}}}')
+  await f.file('LICENSE', 'MIT')
+  const before = { manifest: await readFile(manifest), lock: await readFile(lock) }
+  f.ctx.runner = async step => {
+    f.calls.push(step)
+    if (step.command === 'npm') return runProcess(step)
+    if (step.args[0] === 'package') await f.file('ext-1.2.4.vsix', 'synthetic')
+    if (fail(step)) throw new Error('synthetic failure')
+    return { stdout: '', stderr: '' }
+  }
+  return { f, manifest, lock, before }
+}
+
+test('a failed publish restores package.json and the npm lock to the previous version', async () => {
+  for (const failing of [step => step.args[0] === 'package', step => step.command === 'vsce' && step.args[0] === 'publish']) {
+    const { f, manifest, lock, before } = await bumpedProject(failing)
+    await assert.rejects(vscode(f.ctx, 'publish'), /synthetic failure/)
+    assert.ok(f.calls.some(step => step.command === 'npm'), 'the version was bumped first')
+    assert.deepEqual(await readFile(manifest), before.manifest, 'package.json is byte-identical again')
+    assert.deepEqual(await readFile(lock), before.lock, 'the lockfile is byte-identical again')
+    assert.ok(f.messages.some(line => /restored to their previous version/.test(line)))
+  }
+})
+
+test('once the Marketplace accepted the version a later Open VSX failure keeps it, and says how to finish', async () => {
+  const { f, manifest } = await bumpedProject(step => step.command === 'ovsx')
+  await assert.rejects(vscode(f.ctx, 'publish'), /synthetic failure/)
+  assert.equal(JSON.parse(await readFile(manifest, 'utf8')).version, '1.2.4')
+  assert.ok(f.messages.some(line => /Marketplace already has this version/.test(line)))
+})
+
+test('a failed publish without --bump leaves the manifest alone, and a dry run bumps and restores nothing', async () => {
+  const f = await fixture({ version: 1, vscode: {} }, { registry: 'all' })
+  const manifest = await f.file('package.json', '{"name":"ext","version":"1.2.3","license":"MIT","repository":"x"}'); await f.file('LICENSE', 'MIT')
+  f.ctx.runner = async () => { throw new Error('synthetic failure') }
+  await assert.rejects(vscode(f.ctx, 'publish'), /synthetic failure/)
+  assert.equal(JSON.parse(await readFile(manifest, 'utf8')).version, '1.2.3')
+  assert.ok(!f.messages.some(line => /restored/.test(line)))
+})
+
 test('browser packaging produces a ZIP with a manifest and no filesystem paths', async () => {
   const f = await fixture({ version: 1, browser: { directory: 'dist', output: 'release/extension.zip' } })
   await f.file('dist/manifest.json', '{"manifest_version":3,"name":"fixture","version":"1"}'); await f.file('dist/sub/code.js', 'hello')
@@ -72,6 +137,32 @@ test('cleanup only operates on output directories marked as owned', async () => 
 test('Electron build passes platform/architecture without implicit publishing', async () => {
   const f = await fixture({ version: 1, electron: {} }, { 'dry-run': true, platform: 'windows', arch: 'arm64', format: 'nsis' }); await electron(f.ctx, 'build')
   assert.ok(f.ctx.plan[0].args.includes('--win')); assert.ok(f.ctx.plan[0].args.includes('--arm64')); assert.deepEqual(f.ctx.plan[0].args.slice(3, 5), ['--publish', 'never']); assert.equal(existsSync(join(f.root, 'release')), false)
+})
+test('Electron artifact names: one template for every build, or one per architecture with a build each', async () => {
+  const names = { arm64: 'App-${version}-mac-Apple-Silicon.${ext}', x64: 'App-${version}-mac-Intel.${ext}' }
+  const both = await fixture({ version: 1, electron: { artifactName: names } }, { 'dry-run': true, platform: 'mac', arch: 'all', format: 'dmg' }); await electron(both.ctx, 'build')
+  const runs = both.ctx.plan.filter(step => step.command === 'electron-builder')
+  assert.equal(runs.length, 2)
+  assert.ok(runs[0].args.includes('--arm64') && !runs[0].args.includes('--x64') && runs[0].args.includes('--config.artifactName=App-${version}-mac-Apple-Silicon.${ext}'))
+  assert.ok(runs[1].args.includes('--x64') && !runs[1].args.includes('--arm64') && runs[1].args.includes('--config.artifactName=App-${version}-mac-Intel.${ext}'))
+  const one = await fixture({ version: 1, electron: { artifactName: names } }, { 'dry-run': true, platform: 'mac', arch: 'x64' }); await electron(one.ctx, 'build')
+  assert.equal(one.ctx.plan.filter(step => step.command === 'electron-builder').length, 1)
+  const single = await fixture({ version: 1, electron: { artifactName: 'App-${version}.${ext}' } }, { 'dry-run': true, platform: 'windows', arch: 'all' }); await electron(single.ctx, 'build')
+  const [only] = single.ctx.plan.filter(step => step.command === 'electron-builder')
+  assert.equal(single.ctx.plan.filter(step => step.command === 'electron-builder').length, 1); assert.ok(only.args.includes('--arm64') && only.args.includes('--x64') && only.args.includes('--config.artifactName=App-${version}.${ext}'))
+  const plain = await fixture({ version: 1, electron: {} }, { 'dry-run': true, platform: 'linux', arch: 'x64' }); await electron(plain.ctx, 'build')
+  assert.ok(!plain.ctx.plan[0].args.some(arg => arg.includes('artifactName')))
+  // Scoped to a platform: only that platform's builds are renamed.
+  const scoped = { mac: names }
+  const win = await fixture({ version: 1, electron: { artifactName: scoped } }, { 'dry-run': true, platform: 'windows', arch: 'x64' }); await electron(win.ctx, 'build')
+  assert.ok(!win.ctx.plan[0].args.some(arg => arg.includes('artifactName')), 'Windows builds keep electron-builder\'s own name')
+  const mac = await fixture({ version: 1, electron: { artifactName: scoped } }, { 'dry-run': true, platform: 'mac', arch: 'all' }); await electron(mac.ctx, 'build')
+  assert.equal(mac.ctx.plan.filter(step => step.command === 'electron-builder').length, 2)
+  const whole = await fixture({ version: 1, electron: { artifactName: { windows: 'W-${version}.${ext}' } } }, { 'dry-run': true, platform: 'windows', arch: 'arm64' }); await electron(whole.ctx, 'build')
+  assert.ok(whole.ctx.plan[0].args.includes('--config.artifactName=W-${version}.${ext}'))
+  assert.doesNotThrow(() => validateConfig({ version: 1, electron: { artifactName: scoped } }))
+  for (const bad of [{ mac: 'a/b' }, { mac: {} }, { mac: { arm: 'x' } }, { mac: 'x', arm64: 'y' }, { macos: 'x' }]) assert.throws(() => validateConfig({ version: 1, electron: { artifactName: bad } }), /artifactName|Unknown/)
+  for (const bad of ['a/b', '', { arm64: 'x/y' }, {}, { arm: 'x' }, 3]) assert.throws(() => validateConfig({ version: 1, electron: { artifactName: bad } }), /artifactName|Unknown/)
 })
 test('Electron icons are real multi-resolution ICO/ICNS containers', async () => {
   const f = await fixture({ version: 1, electron: { assets: { source: 'icon.png', ico: 'build/icon.ico', icns: 'build/icon.icns' } } })

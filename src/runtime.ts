@@ -69,6 +69,11 @@ export function batchInvocation(command: string, args: string[]): [string, strin
   for (const value of [command, ...args]) requireValue(!/[\r\n"%!^&|<>]/u.test(value), 'Unsafe characters in Windows batch arguments')
   return [process.env.ComSpec || 'cmd.exe', ['/d', '/v:off', '/s', '/c', `"${[command, ...args].map(x => `"${x}"`).join(' ')}"`]]
 }
+/** Where a child reads from. Piped or redirected input is data rather than a person to wait for, so it is passed on. */
+export function stdinMode(invocation: Pick<Invocation, 'input' | 'closeStdin'>, terminal = Boolean(process.stdin.isTTY)): 'pipe' | 'ignore' | 'inherit' {
+  if (invocation.input !== undefined) return 'pipe'
+  return invocation.closeStdin && terminal ? 'ignore' : 'inherit'
+}
 export const runProcess: Runner = async (invocation) => {
   const successExitCodes = invocation.successExitCodes === undefined ? [0] : invocation.successExitCodes
   requireValue(Array.isArray(successExitCodes) && successExitCodes.length > 0 && successExitCodes.every(code => Number.isSafeInteger(code) && code >= 0), 'Success exit codes must be a non-empty array of non-negative integers')
@@ -83,7 +88,7 @@ export const runProcess: Runner = async (invocation) => {
   })
   return new Promise<Result>((resolveResult, reject) => {
     const piped = invocation.capture || invocation.prefix !== undefined
-    const child = spawn(command, args, { cwd: invocation.cwd, env: invocation.env ?? process.env, shell: false, windowsHide: invocation.windowsHide ?? true, windowsVerbatimArguments: batch, stdio: [invocation.input === undefined ? 'inherit' : 'pipe', piped ? 'pipe' : 'inherit', piped ? 'pipe' : 'inherit'] })
+    const child = spawn(command, args, { cwd: invocation.cwd, env: invocation.env ?? process.env, shell: false, windowsHide: invocation.windowsHide ?? true, windowsVerbatimArguments: batch, stdio: [stdinMode(invocation), piped ? 'pipe' : 'inherit', piped ? 'pipe' : 'inherit'] })
     const chunks: Buffer[][] = [[], []]; let bytes = 0, timedOut = false, oversized = false
     const collect = (index: number) => (chunk: Buffer) => { bytes += chunk.length; if (bytes > 16 * 1024 * 1024) { oversized = true; child.kill() } else chunks[index]!.push(chunk) }
     const flushes: (() => void)[] = []

@@ -15,6 +15,11 @@
 | VS Code publish | Publishes to the requested registries, defaulting to both |
 | Electron notarize | Submits an artifact to a remote service, then may staple it |
 | Cloudflare commands | Deploy code/files or change allowlisted Worker secrets; `push-secrets` parses its file strictly, runs the project's `secretsModule` rules, and only then prepares and uploads |
+| `cloudflare migrate-d1 --local`, `seed-d1`, `types`, `check-worker` | Change only local state (local D1, a generated types file) or build without uploading; they need no `--yes` or `--allow-production`. `seed-d1` always passes `--local` |
+| `cloudflare backup-d1` | Reads the remote database into a new local file; needs provider credentials and no production approval. The file holds database content: keep it out of Git |
+| `vendor update` | Downloads over HTTPS and writes the files (or unpacks the archive) and the lock; it is the step that trusts new content, so review the diff. Archives with links, devices, absolute paths or `..` are refused, and unpacked size is limited. `install` writes only content that matches the lock, `check` is offline, `lock` hashes files already on disk without downloading |
+| `capacitor run` | Builds, syncs, installs and launches the app on the selected device with your permissions; it never bumps versions |
+| `vscode publish --bump` | Changes `package.json` and the npm lockfiles first and restores them if the publish fails before any registry accepted the version |
 | Hostinger and Cloudflare Pages setup | `setup-pages`/`hostinger setup` create or change provider resources and need `--yes`; `deploy` uploads the built files |
 | `hosting reset`, `drop`, `recreate` | Permanently delete the configured website, database, cron jobs and (unless `--keep-pages`) the Pages project. Only unprotected environments and exact `--confirm-host`/`--confirm-project` values are accepted; `--dry-run` and `--check` change nothing |
 | `wait tcp` | Opens TCP connections to the configured endpoint; it changes nothing |
@@ -39,6 +44,12 @@ Environment-bound commands (`cloudflare`, `hostinger`, `hosting`, `env`, `prisma
 Commands with mutation guards require `--allow-production` when their environment is protected. The default protected name is `production`; configure `production.environments` to protect additional names. Vue builds and local resource generators are not a global permission boundary, and neither is `exec`.
 
 Configured production verification hooks execute before protected mutations. Keep stronger approval, identity, readiness and security checks in those hooks and/or post-sync verification. Do not assume an environment label proves which external account or deployment target a credential controls. Verify destination configuration before acting. Live reload is forbidden for the `production` environment.
+
+## Unattended runs
+
+`--non-interactive` (or `RDS_NON_INTERACTIVE=1`) removes the chance to answer a question. It is not consent for the confirmations `rds` checks, but a tool run through `exec`, `platformio` or a hook may take it as one and answer "yes". For the checked confirmations `--yes` is the consent, it is per command, and it does not replace `--allow-production` or the typed host and project confirmations. See [the per-command rules](commands.md#non-interactive-and-interactive-runs).
+
+Tools receive `CI=true` and no terminal, which makes some of them, Wrangler in particular, answer their own questions. `rds` checks the questions it knows about in its own commands, as verified against the tool versions current when this was written; a newer tool can add a question `rds` does not know. `exec`, `platformio` and hooks are not checked at all, so review what they run before making a job unattended.
 
 ## Dry-run
 

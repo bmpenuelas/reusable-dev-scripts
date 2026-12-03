@@ -22,7 +22,7 @@ Do not invent missing flags, turn plain strings into executable shell commands, 
 - Read applicable project instructions and root/workspace manifests.
 - Read the helper implementations being replaced, not just their names.
 - Identify build prerequisites, post-processing, version/lockfile ownership, native resource registration, authorization gates, and retry semantics.
-- Inventory every family, not only builds: dev-server launchers, readiness waits, environment-file generators, migrations, notarization, store listing checks and uploads, deployment scripts, native-project patchers (language registration), icon copy steps, app-link association files, and checks on built APKs, signing identities or firmware sizes.
+- Inventory every family, not only builds: dev-server launchers, readiness waits, environment-file generators, migrations, notarization, store listing checks and uploads, deployment scripts, native-project patchers (language registration), icon copy steps, app-link association files, checks on built APKs, signing identities or firmware sizes, local D1 migration/seed/types scripts for Workers, and scripts that download vendored scripts or binaries (`vendor`).
 - Identify credential sources by **variable/file names only**. Do not print, copy, commit, or request secret contents in a normal report.
 
 ### Propose the smallest change
@@ -34,6 +34,7 @@ State the module, old alias, new command, retained local hooks, and verification
 - Install the published `reusable-dev-scripts` package with `--save-dev --save-exact` and update the target application's lockfile. Use a local checkout only when developing the toolkit or before publication; follow [local toolkit development](../README.md#local-toolkit-development) and do not accidentally commit temporary link dependencies.
 - Add the smallest `reusable-dev-scripts.config.mjs` or JSON config and ignore `.rds/` plus local secrets. Start from a relevant [example](../examples/README.md).
 - Keep required security and approval policy. Never replace it solely with `--allow-production`; that flag is acknowledgement, not authentication.
+- Add `--yes` to an alias or CI job only where the operator has decided that the effect needs no confirmation; `--non-interactive` alone is the safe default for the [commands `rds` checks](commands.md#non-interactive-and-interactive-runs), not for `exec`, `platformio` or hooks, where a tool may answer "yes" by itself.
 - Preserve environment/backend/frontend allowlists and platform-specific build outputs. Do not copy a backend secret into a frontend environment mapping.
 - Preserve explicit version increments. Never add a bump to a retry operation.
 - Avoid recursive aliases/hooks and avoid duplicate native sync/build steps.

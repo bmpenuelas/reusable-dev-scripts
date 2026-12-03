@@ -14,6 +14,46 @@ Nested rds processes inherit `RDS_BANNER_OWNER=1`, so only the outer invocation 
 
 TTY output uses green/red/cyan when color is supported; redirected output is plain text unless `FORCE_COLOR` is set. `NO_COLOR`, `TERM=dumb`, and `FORCE_COLOR=0` disable color, not banners. Summaries contain the known rds command name and exit status, never forwarded argv, credentials, or unredacted invocation plans.
 
+## Non-interactive and interactive runs
+
+Every command accepts `--non-interactive` or `--interactive`; combining them is an error. Without either, commands and the tools they run behave as they always have. For a whole shell, npm chain or CI job set `RDS_NON_INTERACTIVE=1` (or `0`); the flags override it, and nested `rds` calls inherit the choice.
+
+| Switch | Meaning |
+| --- | --- |
+| `--non-interactive` | Do not wait for input; fail when a confirmation `rds` checks is missing. [Pass-through tools and hooks](#non-interactive-and-interactive-runs) are not checked and may answer "yes" by themselves |
+| `--yes` | Approve this command's own confirmation. A flag only: no variable or config field sets it |
+| `--interactive` | Ask where a missing confirmation flag would otherwise fail the command |
+
+`--allow-production` is separate from all three and stays required for protected environments.
+
+```sh
+npm exec -- rds cloudflare migrate-d1 --env staging --non-interactive --yes
+```
+
+With `npm run`, pass the flags after `--`. In an alias that chains commands with `&&`, they reach only the last one; set `RDS_NON_INTERACTIVE=1` for the others, and give each its own `--yes` in the alias where it needs one.
+
+Under `--non-interactive`, tools and hooks receive `CI=true` and are not handed the terminal. Piped or redirected input is still passed to them. `dev tabs` windows are the exception, since they are opened to be worked in.
+
+**`CI=true` is itself an answer for some tools.** Wrangler takes a preset answer to its questions, often "yes". The commands below check first where `rds` knows what would be asked. `exec`, `platformio` and project hooks have no such check: a Wrangler call made through them answers itself. `rds` also cannot stop a tool that reads the terminal directly (such as `ssh` or `sudo`) or opens a system dialog (such as a macOS keychain prompt).
+
+| Command | Under `--non-interactive` | Effect of `--yes` |
+| --- | --- | --- |
+| `cloudflare migrate-d1` | Requires `--yes` | Answers Wrangler's migration confirmation |
+| `cloudflare deploy-worker` | Adds Wrangler's `--strict`, so conflicting remote changes abort the upload | Overrides them without asking |
+| `cloudflare push-secrets` | Uploads only if `wrangler secret list` confirms the Worker exists | Skips the check; Wrangler creates a missing Worker |
+| `cloudflare deploy-pages` | Wrangler fails for a missing project; create it with `setup-pages` | Not accepted |
+| `cloudflare setup-pages`, `promote`, `rollback`, `hostinger setup`, `deploy` | Require `--yes`, as always | Approves |
+| `hosting reset`, `drop`, `recreate` | Require all three confirmation flags, as always | One of the three |
+| `prisma migrate` | A protected environment requires `--confirm-host` | Not accepted |
+| `vscode package`, `publish` | Refuses a missing `repository` field, the `*` activation event or a missing license file before any version bump; other `vsce` questions are answered "no" | Passes `--allow-missing-repository`, `--allow-star-activation` and `--skip-license`; never supplies a token |
+| `capacitor live`, `capacitor screenshots --action open` | Require `--device` | Not accepted |
+| `capacitor screenshots --action capture` | Rejects `--guided` | Not accepted |
+| `store run` | Rejects `confirm:true` | Not accepted |
+
+The remaining commands ask nothing of their own and need no extra flag. `dev start`, `electron dev`, `media view` and `capacitor live` still run until stopped. A dry-run does not require approvals.
+
+Under `--interactive`, `rds` asks `[y/N]` for `setup-pages`, `promote`, `rollback` and `hostinger setup`/`deploy`, and asks before `push-secrets` when it cannot confirm that the Worker exists. For `hosting reset`, `drop` and `recreate` you type the domain and project names instead of passing the confirmation flags; a flag with a wrong value fails without asking. Wrangler, `vsce` and Capacitor keep asking their own questions. When there is nobody to ask (no terminal, or `CI` set), `migrate-d1`, `deploy-worker` and `vscode` apply the `--non-interactive` checks instead of letting the tool answer, and `rds`'s own questions fail.
+
 ## Paths, environments and hooks
 
 Each module has an optional `root`, relative to the config file. File paths within the module (such as an image source or Swift plist) are relative to that module root. Explicit exceptions are documented below. Paths must stay inside their project; output paths must not be the project root.
@@ -53,7 +93,8 @@ Literal arguments after `--` are passed to Vite, never to the typechecker or a s
 - `open`: IDE only; opening iOS requires macOS.
 - `prepare`: authorization/preparation → version synchronization (optional `--bump patch|minor|major`) → sync, optionally `--open`.
 - `versions`: native version synchronization without building. Supports `--check`, `--bump patch|minor|major`, or `--platform ios --bump-build`. Check mode cannot bump and does not require production mutation authorization.
-- `live`: one platform; owns a strict-port Vite server and waits for readiness, runs Capacitor with live reload, and cleans up its server on failure/termination. `--skip-sync` skips the initial sync. Host/port come from flags or `live` config; loopback Android uses forwarded ports. Public hosts require HTTPS. HTTPS requires the project's Vite HTTPS configuration; `live.ca` supplies a trusted PEM bundle for readiness checks. TLS verification is never disabled.
+- `run --platform android|ios [--device <id>] [--physical]`: one platform; builds the web app, syncs (honoring `--skip-build`), then `cap run <platform> --no-sync --target <device>`. `--device` names the device (an Android serial or an iOS UDID); `--physical` picks the only connected physical Android device, as `android install --physical` does, and fails when there are several. With `--non-interactive` one of them is required, because Capacitor would ask. It is `sync` plus install and launch, not live reload.
+- `live`: one platform (with `--non-interactive` also `--device`); owns a strict-port Vite server and waits for readiness, runs Capacitor with live reload, and cleans up its server on failure/termination. `--skip-sync` skips the initial sync. Host/port come from flags or `live` config; loopback Android uses forwarded ports. `--host auto` (or `live.host: 'auto'`) uses this machine's first private IPv4 address, for a phone on the same network. `--reuse-server` (or `live.reuseServer: true`) uses a dev server that already answers at the address, instead of failing on its busy port; rds then neither starts nor stops it. Public hosts require HTTPS. HTTPS requires the project's Vite HTTPS configuration; `live.ca` supplies a trusted PEM bundle for readiness checks. TLS verification is never disabled.
 
 Bounded customization:
 
@@ -125,7 +166,7 @@ The edits assume Xcode's own text format for `project.pbxproj` and an XML `Info.
 
 ### Screenshots
 
-`screenshots --action open|capture|resize --platform android|ios` uses ADB or one booted iOS simulator. `open` syncs and launches via Capacitor. `capture` uses `--name`, `--output`, optional `--device` / `--guided`; `--force` permits replacing a named capture. `resize --input <directory>` uses configured `screenshots.sizes` and writes separate, non-cropped variants, leaving captures untouched. The output defaults to `screenshots.output` or `store/captures` relative to Capacitor root. This is capture/output mechanics, not a marketing screenshot designer.
+`screenshots --action open|capture|resize --platform android|ios` uses ADB or one booted iOS simulator. `open` syncs and launches via Capacitor. `capture` uses `--name`, `--output`, optional `--device` / `--guided`; `--force` permits replacing a named capture. [Non-interactive runs](#non-interactive-and-interactive-runs) reject `--guided`, and `open` then needs `--device`. `resize --input <directory>` uses configured `screenshots.sizes` and writes separate, non-cropped variants, leaving captures untouched. The output defaults to `screenshots.output` or `store/captures` relative to Capacitor root. This is capture/output mechanics, not a marketing screenshot designer.
 
 ## Android
 
@@ -153,7 +194,7 @@ Credentials and identities: `androidId`, `iosId`, `playKey`, `appleKey`; key pat
 - `pull` downloads metadata into `fastlane/downloaded`, not the source listing.
 - `doctor` verifies authentication and the app/tracks/editable version.
 - `verify [--platform android|ios|all] [--scope text|media|all] [--version-code N]`: read-only comparison of the local listing files with the draft in each store, so you can tell whether an upload is needed. Defaults to every configured store (`all`) and all content. Android compares title, short/full description and video per language plus every graphic by SHA-256 (the Play edit is always aborted). The `text` scope also compares the Play release notes: every language that has a non-empty `<locale>/changelogs/<versionCode>.txt` is compared with the notes of each track release (production, internal, ...) that contains that version code. The version code is `--version-code`, else the one derived from the package version as in `changelog`; when the build is on no track yet this is reported without failing, and a language missing from the release is a difference. iOS compares the editable version's description, keywords, promotional text, What's New and support/marketing URLs, the name, subtitle and privacy URL, and every screenshot and preview by MD5, and lists media still processing. Only items that have a non-empty local file are compared, and What's New is skipped on an app's first version, as in the upload. It prints a per-store summary plus each difference and exits non-zero on any difference, missing locale or extra store media, so it can serve as a `production.verify` step. It never uploads or submits.
-- `run -- lanes` or `run -- <platform> <shared-lane> [key:value ...]`: controlled access to shared lanes only. Cannot skip checks, commit, run arbitrary actions, or submit for review. TestFlight has no validation-only upload; use dry-run.
+- `run -- lanes` or `run -- <platform> <shared-lane> [key:value ...]`: controlled access to shared lanes only. `confirm:true` is rejected with `--non-interactive`. Cannot skip checks, commit, run arbitrary actions, or submit for review. TestFlight has no validation-only upload; use dry-run.
 
 Set `STORE_RUBY` if Ruby >=3.3 isn't on PATH. macOS Homebrew installations are discovered. Bundler must already be installed. rds checks/installs the shipped locked gems under `.rds/gems` and generates only a one-line local import shim. Use `--dry-run` to preview; it is not a store-side validation API.
 
@@ -179,17 +220,17 @@ Microsoft Store screenshots must be screenshots of the app itself, so `windows.s
 
 ## VS Code and browser extensions
 
-`vscode: { root?, prepare?, output?, noDependencies? }`: `package` builds one VSIX; `publish --registry marketplace|openvsx|all` publishes that exact file. `--bump` explicitly changes the version first, with the same npm lockfile behavior described under [Capacitor](#capacitor). Registry defaults to both. Leave compilation/tests local and supply `prepare` argv commands if needed. Keep `vscode:prepublish` pointing to compilation, **not** `rds vscode package`, to avoid VSCE lifecycle recursion. Provide `VSCE_PAT` / `OVSX_PAT` via environment.
+`vscode: { root?, prepare?, output?, noDependencies? }`: `package` builds one VSIX (default `{name}-{version}.vsix` in the extension root; `output` and `--output` accept `{name}` and `{version}` from the manifest, for example `.vsix/{name}-{version}.vsix` to keep every build in one ignored folder, and the folder is created); `publish --registry marketplace|openvsx|all` publishes that exact file. `--bump` explicitly changes the version first, with the same npm lockfile behavior described under [Capacitor](#capacitor). Registry defaults to both. If anything fails after `--bump` (a `prepare` hook, packaging, or a registry refusing the upload), `package.json` and the npm lockfiles that were changed are restored byte for byte; once the Marketplace has accepted the version the bump is kept, because going back would make a re-run fail with "already published", and the message says to publish Open VSX without `--bump`. Leave compilation/tests local and supply `prepare` argv commands if needed. Keep `vscode:prepublish` pointing to compilation, **not** `rds vscode package`, to avoid VSCE lifecycle recursion. Provide `VSCE_PAT` / `OVSX_PAT` via environment. Both commands accept `--yes` to accept the packaging warnings `vsce` asks about; see [non-interactive runs](#non-interactive-and-interactive-runs). Note that `vsce` answers those warnings "yes" by itself whenever its output is piped or redirected and neither mode flag is given.
 
 `browser: { root?, directory, output, prepare? }`: `browser package` checks the manifest and archives its built directory as a ZIP. Symlinks, an output inside the input tree, and inputs exceeding 256 MiB are rejected. It neither signs CRX files nor uploads to a browser store.
 
 ## Electron
 
-`electron: { root?, url?, start?, assets?, output?, builderConfig?, prepare?, notaryProfile? }`. Assets use the same image output shape as Capacitor's web outputs, plus `assets.ico` / `assets.icns` output paths for genuine multi-resolution Windows/macOS containers. `assets.windowsCornerRadius` optionally rounds ICO artwork (0–0.5). AppX tile composition remains an app-owned recipe. `prepare` contains the actual frontend build prerequisites.
+`electron: { root?, artifactName?, url?, start?, assets?, output?, builderConfig?, prepare?, notaryProfile? }`. Assets use the same image output shape as Capacitor's web outputs, plus `assets.ico` / `assets.icns` output paths for genuine multi-resolution Windows/macOS containers. `assets.windowsCornerRadius` optionally rounds ICO artwork (0–0.5). AppX tile composition remains an app-owned recipe. `prepare` contains the actual frontend build prerequisites.
 
 - `dev` owns a local frontend server, waits for it, launches Electron, and stops its server when the app exits. `start` defaults to Vite; `url` must be loopback.
 - `clean`: cleans only `electron.output` (default `release/desktop`), then recreates its ownership marker. An existing unmarked directory is rejected, including in dry-run. Never mark or delete old output automatically to bypass this check; an operator must choose a fresh output or handle legacy files.
-- `build --platform mac|windows|linux --arch arm64|x64|all --format <format>` runs electron-builder with `--publish never`. `--unsigned` explicitly disables identity discovery. `--clean` only cleans a rds-owned output directory.
+- `build --platform mac|windows|linux --arch arm64|x64|all --format <format>` runs electron-builder with `--publish never`. `electron.artifactName` is an electron-builder name template (`${version}`, `${ext}`, `${arch}`) passed as `--config.artifactName`; as a map `{ arm64: '…-Apple-Silicon.${ext}', x64: '…-Intel.${ext}' }` it names each architecture, and `--arch all` then runs electron-builder once per architecture. Keyed by platform (`{ mac: { arm64: '…', x64: '…' } }`, also `windows` and `linux`) the names apply to that platform's builds only. The name applies to every format of the platform: a target section of the electron-builder config (`mas.artifactName`, `nsis.artifactName`, …) takes precedence over it. `--unsigned` explicitly disables identity discovery. `--clean` only cleans a rds-owned output directory.
 - `notarize --artifact <file> [--staple <path>] [--profile <keychain-profile>] [--preflight]`: uses macOS notarytool, waits, then staples and validates. The profile comes from `--profile`, then `APPLE_NOTARY_PROFILE`, then `electron.notaryProfile`; Apple ID passwords are never accepted. A DMG or PKG is stapled itself. A ZIP cannot be stapled, so `--staple` names the contained `.app` (stapling a DMG or PKG other than the artifact also works). The staple target is resolved before submission, so a typo cannot waste a notarization. `--artifact` and `--staple` may use one `*` wildcard in the last path segment, which must match exactly one item (for example `release/desktop/*-mac-Intel.zip`). A full ZIP-then-DMG release is two invocations: the ZIP with `--staple` for the app, then the DMG.
 - `check-signing-identity [--identity <name>]`: optional macOS preflight before a signed build. Takes the certificate name from `--identity`, else `CSC_NAME`, without the `Developer ID Application:` prefix (for example `Example Company (TEAMID1234)`), and fails unless `security find-identity -v -p codesigning` lists exactly that valid identity. It signs nothing, does not print the keychain's identities, and is separate from `notarize --preflight`, which checks notarization credentials. It does not apply when the certificate is supplied to electron-builder as a file (`CSC_LINK`), and it covers Developer ID only, not Mac App Store certificates.
 
@@ -208,19 +249,32 @@ Microsoft Store screenshots must be screenshots of the app itself, so `windows.s
 
 Select `--target` when more than one exists. **An environment is required** (pass `--env`, or set the top-level `defaultEnvironment` for a project with only one) unless the project configures no environments at all, in which case the neutral `default` is used (see [single-environment projects](configuration.md#single-environment-projects)). Worker `config` and Pages `directory` are target-root-relative. Preparation hooks run in config root. Secrets files are **config-root-relative**.
 
-- `deploy-worker`: explicit Wrangler config + environment. The environment is passed to Wrangler as `--env`; set the target's `wranglerEnv` to another name, or to `false` when the Worker only has top-level configuration.
+- `deploy-worker`: explicit Wrangler config + environment; `--yes` and `--non-interactive` as described under [non-interactive runs](#non-interactive-and-interactive-runs) (`--strict` needs a Wrangler that supports it). The environment is passed to Wrangler as `--env`; set the target's `wranglerEnv` to another name, or to `false` when the Worker only has top-level configuration.
 - `deploy-pages`: built directory + project name + branch; branch is the target's `branch`, else `main` for production, else the environment name. `commitDirty: true` adds `--commit-dirty=true` so Wrangler deploys from a working tree with uncommitted changes without its warning; the default leaves Wrangler's behavior unchanged.
-- `migrate-d1`: `wrangler d1 migrations apply <d1Database> --remote` with the Worker target's explicit config and environment (`--env`, `wranglerEnv`), behind the same production guard and `prepare` hooks as `deploy-worker`. `d1Database` is the database name.
+- `migrate-d1`: `wrangler d1 migrations apply <d1Database> --remote` with the Worker target's explicit config and environment (`--env`, `wranglerEnv`), behind the same production guard and `prepare` hooks as `deploy-worker`. `d1Database` is the database name. Wrangler asks for confirmation in a terminal; `--yes` answers it, and is required when nobody can.
 - `d1-status`: lists migration files not recorded in the selected remote database. Uses the same target, Wrangler config and environment resolution as `migrate-d1`, but requires an explicit `database_id` on the matching binding. Reads only the schema and migration table; it does not initialize the table, apply SQL files, or run hooks. If the table is absent, every matching local file is pending.
+- `migrate-d1 --local`, `seed-d1`, `types`, `check-worker` and `backup-d1` are the Worker commands that need no `--yes` and no production approval; see [local D1, types and bundle checks](#local-d1-types-and-bundle-checks).
 - `status [--branch <name>]`: shows the active Worker deployment and its version percentages, or the canonical production deployment / newest successful preview for the exact Pages branch. The optional branch override is only for Pages. Status makes no updates and does not run hooks.
 - `promote --version-id <uuid> --yes`: sends 100% of the selected Worker's traffic to an existing version without building or uploading it. `rollback --version-id <uuid> --yes` does the same for a version that served traffic in that Worker's recent deployment history. For Pages, use `rollback --deployment-id <uuid> --yes` on the configured production branch; preview deployments cannot be rolled back or promoted. See [release inspection and control](hosting.md#release-inspection-and-control) for guards and prerequisites.
 - `setup-pages`: creates the Direct Upload project and its custom domains (needs `--yes`). With `zoneId` it also keeps a proxied CNAME from each domain to `<projectName>.pages.dev`: a missing record is created, an unproxied one is made proxied, and a record that points anywhere else fails the command instead of being re-pointed. `wwwRedirect: true` (requires `zoneId` and exactly one domain, which must be the zone apex or the step is skipped) additionally keeps a proxied `www` CNAME to the apex and a Single Redirect rule identified by `redirectRef` (default `rds_www_redirect`): 301, path and query kept. Other redirect rules in the zone are never changed. A pre-existing `www` record that is not exactly that CNAME fails the command.
-- `push-secrets [--secrets-file <path>]`: reads the secrets file, optionally applies the project's own rules, checks an explicit name allowlist and sends JSON on stdin to `wrangler secret bulk`. Other variables cannot be uploaded. The order is: production guard, read and parse the file, `secretsModule`, then the `prepare` hooks, then the upload, so a rejected file causes no side effects. `--secrets-file` replaces `secretsFile` for one run and must stay inside the project.
+- `push-secrets [--secrets-file <path>] [--group <name>]`: reads the secrets file, optionally applies the project's own rules, checks an explicit name allowlist and sends JSON on stdin to `wrangler secret bulk`. Other variables cannot be uploaded. Because the values arrive on stdin, Wrangler cannot ask here: without `--non-interactive` or `--interactive` it creates a missing Worker without asking. With either, `rds` first runs `wrangler secret list` and, if that fails for any reason, stops (or asks) unless `--yes` is given. The order is: production guard, read and parse the file, `secretsModule`, then the `prepare` hooks, then the upload, so a rejected file causes no side effects. `--secrets-file` replaces `secretsFile` for one run and must stay inside the project.
 
   The file is `.json` (an object) or NAME=value lines read **strictly**: a line that is not `NAME=value`, a repeated name and an unterminated quoted value are errors (naming the line or variable, never a value); names are upper-case letters, digits and underscore; a value may be quoted with `"`, `'` or a backtick and then continues over lines until one ends with that quote; `
 ` becomes a newline; an unquoted value ends at the first `#`, as in Node's own dotenv parser. `parseSecretEnv` is exported from the package and from `reusable-dev-scripts/secret-env` so project scripts read the same file the same way.
 
+  `secretGroups: { core: ['A', 'B'], stripe: ['C'] }` gives a target named subsets, so one target serves a project that enables providers one at a time: `--group <name>` uploads exactly that subset (an unknown name lists the target's groups; without `--group` a target with groups needs `secretNames` or a choice), and the project module receives `group`. Without `secretGroups` nothing changes.
+
   `secretsModule` names a project module (config-root-relative) that holds the rules rds cannot know. It exports `secrets({ environment, target, file, root, values })`, where `values` is the parsed file (a frozen copy) and `file` its absolute path. It throws to stop the upload (the message must not contain a value) and returns the values to upload: the input plus anything the project derives or overrides, for example a credential read from another reviewed file. Only names in `secretNames` are sent; every one must be present and non-empty. Typical rules: the file must declare which environment it belongs to, a development file is refused, strength and uniqueness checks, cross-environment reuse, and validity checks such as a PEM parse. A dry-run reads no file and loads no module.
+
+### Local D1, types and bundle checks
+
+These Worker commands use the same target, Wrangler config, `prepare` hooks and consumer-local Wrangler as `deploy-worker`, but they only change local state, only check the build, or only read the remote database. They run no `production.verify` hooks, need no `--allow-production` and no `--yes`, and pass no provider credentials except where a remote read needs them.
+
+- `migrate-d1 --local`: `wrangler d1 migrations apply <d1Database> --local`. Without `--local` the command is the guarded remote migration described above.
+- `seed-d1`: `wrangler d1 execute <d1Database> --local --file <d1Seed>`. `d1Seed` is a target-root-relative SQL file that must exist and stay inside the project. The command always passes `--local`, so it cannot write to the remote database; seeding a remote database stays a deliberate, project-owned step.
+- `types [--check]`: `wrangler types [<typesFile>]`, or with `--check` verifies that file is current without writing. `typesFile` is target-root-relative and optional (Wrangler's default file name). The command needs no environment: without `--env` it uses the target's base settings and Wrangler's top-level configuration, with no Wrangler `--env`, because Wrangler generates different types per environment and a file generated one way fails `--check` the other way. Pass `--env` only when the types file is made for one environment. Wrangler writes the whole command into the header of the file, so rds passes `--config` only when the config is not one of Wrangler's default names (`wrangler.jsonc`, `wrangler.json`, `wrangler.toml`), and then relative to the target root: the header never holds a path of the machine that generated it.
+- `check-worker`: `wrangler deploy --dry-run` for the selected environment. It builds and validates the bundle and uploads nothing; it is not a substitute for a staging deployment.
+- `backup-d1 --output <file>`: `wrangler d1 export <d1Database> --remote --output <file>`. The output must be inside the project and must not exist unless `--force` is given; its directory is created. `{timestamp}` in the path becomes the current UTC time in a file-name-safe form (for example `backup.{timestamp}.sql`), so each backup gets its own file. It needs provider credentials like `d1-status` does and only reads the remote database, so protected environments need no `--allow-production`. The file contains the database's content: keep it out of Git and shared folders.
 
 Bunny.net has no command family: `reusable-dev-scripts/bunny` exports the mechanics (API client, edge script bundling, verified script deployment, DNS-only CNAME) for a project script that owns the zone, rule and check policy. See [verifying a published Bunny script](hosting.md#verifying-a-published-bunny-script).
 
@@ -290,7 +344,7 @@ export const outputs = (env, config) => [{ path: `.env.${env}`, content: `API_UR
 
 `prisma: { root?, envFile, variable? }`. The database URL is read from `variable` (default `DATABASE_URL`) in `envFile`, a dotenv path relative to the config root where `{env}` becomes the environment. Generate that file first, for example with `rds env generate`. `migrate` runs `prisma migrate deploy` and `status` runs `prisma migrate status` from `root`, using the project's own `prisma` package. The URL is handed to Prisma through its environment, never logged; the host is shown.
 
-`migrate` is a mutation guard: a protected environment needs `--allow-production` and passes the production verification hooks. It then needs the database host as confirmation, either typed at the prompt or given as `--confirm-host`; without a terminal the flag is required. A host that does not match stops the command before Prisma starts. Local development databases keep using your own `prisma migrate dev` script. Dry-run plans without reading anything beyond the environment file.
+`migrate` is a mutation guard: a protected environment needs `--allow-production` and passes the production verification hooks. It then needs the database host as confirmation, either typed at the prompt or given as `--confirm-host`; without a terminal or with `--non-interactive` the flag is required. A host that does not match stops the command before Prisma starts. Local development databases keep using your own `prisma migrate dev` script. Dry-run plans without reading anything beyond the environment file.
 
 ### PlatformIO
 
@@ -313,6 +367,41 @@ Read-only check of an already built binary against its partition table, for CI o
 ```
 
 `slots` are the partitions that were considered and `budgetBytes` is the smallest of them. A binary that does not fit still prints the object, with `fits: false` and a possibly negative `freeBytes`, and the command exits non-zero. Invalid arguments, missing files and unusable partition tables print no JSON.
+
+## Pinned downloads
+
+`vendor` keeps files that come from the web (a vendored script, a skin, a release binary) reproducible and reviewable. Nothing is downloaded unless you run `update` or `install`.
+
+```js
+vendor: {
+  root: '.',                       // base of every path; default the config root
+  lockFile: 'vendor.lock.json',    // committed; default vendor.lock.json inside root
+  maxBytes: 33554432,              // largest accepted download; default 64 MiB
+  files: [
+    { path: 'localScripts/wavedrom.min.js', url: 'https://example.com/wavedrom.min.js' },
+  ],
+}
+```
+
+- `vendor update [--only <path,...>]`: downloads each file, writes it and records its SHA-256, size and URL in the lock file. It is the only command that trusts new content: it prints `new`, `unchanged` or `changed <old> -> <new>` per file, so review the Git diff of the files and the lock before committing. Without `--only` it also drops lock entries for files that are no longer configured (the files themselves are left alone). A failed download writes no lock.
+- `vendor install [--only <path,...>]`: for files that are missing or differ from the lock, downloads them and writes them only if the content matches the lock exactly. It never changes the lock, and fails when a file has no lock entry or the lock was made for another URL. Use it for artifacts that are not committed.
+- `vendor lock [--only <path,...>]`: pins single files that are **already on disk**, without downloading: the lock records their hash and the configured URL and marks them `source: disk`. Use it when a project vendors files by hand today and you do not want adoption to change them. It does not compare them with the URL, so a later `vendor install` reports a remote that differs, and `vendor update` accepts it. Archives and release assets cannot be pinned from disk and are skipped with a message.
+- `vendor check`: offline. Fails, listing every difference, for a file that is not in the lock, was made for another URL, is missing or differs from the lock, and for lock entries that are no longer configured. Use it as a CI step or `production.verify` hook.
+
+An entry can unpack an archive and can name a GitHub release asset instead of a URL:
+
+```js
+files: [
+  // .zip, .tar.gz and .tgz; `path` is the folder the files go into
+  { path: 'tools/verible/linux', url: 'https://example.com/tool-1.2.tar.gz', extract: { strip: 1, exclude: ['share/**'] } },
+  // latest release unless `tag` is given; {tag} in the asset name stands for the resolved tag
+  { path: 'tools/verible/win', github: { repo: 'owner/tool', asset: 'tool-{tag}-win64.zip' }, extract: { strip: 1, include: ['bin/**'] } },
+]
+```
+
+`strip` drops leading path segments (an archive's single top folder is usually 1); `include` and `exclude` take patterns with `*` (within a folder), `**` (across folders) and `?`. The lock pins the archive and every unpacked file. `update` removes only the files the previous version had and the new one lacks. Links, devices, absolute paths, `..` and duplicate names in an archive are refused, the unpacked size is limited by `maxExtractedBytes` (default 1 GiB), and tar permission bits (a tool that must stay executable) are applied on macOS and Linux. A release asset without `tag` is resolved by `vendor update` through the GitHub API (a `GITHUB_TOKEN` in the environment is sent to api.github.com only, never to a download); the lock then holds the exact download URL and `install` and `check` never ask GitHub again.
+
+Downloads use HTTPS only: a `url` must be `https:` without credentials or a fragment, and a redirect is followed only to another HTTPS address (at most five). Requests send no credentials or cookies. Error messages name the file and host, never the URL or response text. Paths must stay inside the project and be unique, and the lock file cannot be one of them. Dry-run plans each file and makes no request.
 
 ## App links
 

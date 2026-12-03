@@ -1,9 +1,12 @@
-import { readFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { mkdir, readFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { inside, requireValue } from './runtime.js'
+import { approve, confirm, unattended } from './interaction.js'
+import { inside, outputPath, requireValue } from './runtime.js'
 import { parseSecretEnv } from './secret-env.js'
 import type { Context } from './context.js'
-import type { SecretsModule } from './types.js'
+import type { CloudflareSettings, SecretsModule } from './types.js'
 import { credentials, payload, record, remoteJson, rows } from './remote.js'
 import { cloudflareRelease } from './cloudflare-releases.js'
 
@@ -51,7 +54,7 @@ async function ensureWwwRedirect(fetcher: Fetcher, token: string, zone: string, 
  * Reads the secrets file strictly (JSON object or NAME=value lines), lets the project's `secretsModule` apply its own rules and
  * derive values, then keeps exactly the allowlisted names. Nothing here logs a value.
  */
-async function loadSecrets(ctx: Context, target: string, names: string[], file: string, modulePath: string | undefined): Promise<Record<string, string>> {
+async function loadSecrets(ctx: Context, target: string, names: string[], file: string, modulePath: string | undefined, group?: string): Promise<Record<string, string>> {
   const content = await readFile(file, 'utf8')
   let parsed: Record<string, unknown>
   if (file.endsWith('.json')) {
@@ -65,7 +68,7 @@ async function loadSecrets(ctx: Context, target: string, names: string[], file: 
     const loaded = await import(pathToFileURL(ctx.path(modulePath)).href) as Partial<SecretsModule> & { default?: Partial<SecretsModule> }
     const module = typeof loaded.secrets === 'function' ? loaded : loaded.default ?? loaded
     requireValue(typeof module.secrets === 'function', 'The secrets module must export a secrets(input) function')
-    const result: unknown = await module.secrets({ environment: ctx.environment, target, file, root: ctx.root, values: Object.freeze({ ...values }) })
+    const result: unknown = await module.secrets({ environment: ctx.environment, target, ...(group ? { group } : {}), file, root: ctx.root, values: Object.freeze({ ...values }) })
     requireValue(result !== null && typeof result === 'object' && !Array.isArray(result), 'The secrets module must return an object of name/value strings')
     final = result as Record<string, string>
   }
@@ -77,17 +80,86 @@ async function loadSecrets(ctx: Context, target: string, names: string[], file: 
   return selected
 }
 
+/** In an explicit interaction mode, creating a missing Worker while uploading secrets needs --yes or an answer. */
+async function requireWorker(ctx: Context, root: string, shared: string[], env: NodeJS.ProcessEnv) {
+  if (ctx.interaction === 'default' || ctx.boolean('yes')) return
+  try { await ctx.run('wrangler', ['secret', 'list', ...shared], { cwd: root, env, capture: true, label: 'Check that the Worker exists' }) }
+  catch (error) {
+    // Any failure counts: a missing Worker, sign-in and network errors are not told apart.
+    const unknown = `${error instanceof Error ? error.message : 'Check failed'}: could not confirm that the Worker exists ("wrangler secret list" with the same config shows why)`
+    requireValue(ctx.interaction === 'interactive', `${unknown}. Nothing was uploaded; deploy the Worker first, or pass --yes to let Wrangler create it`)
+    ctx.log(`[rds] ${unknown}`)
+    await confirm(ctx, 'Upload anyway, letting Wrangler create a missing Worker?')
+  }
+}
+
+/** Provider credentials for Wrangler: the configured file and the process environment, as the deploy commands use them. */
+async function providerEnvironment(ctx: Context, target: CloudflareSettings): Promise<NodeJS.ProcessEnv> {
+  const secrets = !ctx.dryRun && ctx.config.cloudflare?.credentialsFile ? await credentials(ctx, ctx.config.cloudflare.credentialsFile) : {}
+  return { ...(secrets.CLOUDFLARE_API_TOKEN ? { CLOUDFLARE_API_TOKEN: secrets.CLOUDFLARE_API_TOKEN } : {}), ...(target.accountId || secrets.CLOUDFLARE_ACCOUNT_ID ? { CLOUDFLARE_ACCOUNT_ID: target.accountId ?? secrets.CLOUDFLARE_ACCOUNT_ID } : {}) }
+}
+
+/**
+ * Worker commands that need no production approval: they change only local state (local D1, generated types), only check the
+ * build, or only read the remote database into a new local file. The `prepare` hooks still run first, so a generated Wrangler
+ * configuration exists. `--yes` is never needed here.
+ */
+async function workerTool(ctx: Context, action: string, target: CloudflareSettings, root: string, wranglerEnv: string | undefined) {
+  const shared = ['--config', inside(root, target.config!), ...(wranglerEnv ? ['--env', wranglerEnv] : [])]
+  const database = () => { requireValue(target.d1Database, 'Select a Worker target with d1Database'); return target.d1Database! }
+  if (action === 'types') {
+    // Wrangler writes the whole command into the header of the file it generates, so nothing machine-specific may be on it:
+    // the file and the config are passed relative to the target root, and a config Wrangler finds by itself is not passed at all.
+    if (target.typesFile) inside(root, target.typesFile)
+    await ctx.hooks(target.prepare, ctx.root)
+    const check = ctx.boolean('check'), configured = target.config!.replace(/^\.[\\/]/u, '')
+    const config = ['wrangler.jsonc', 'wrangler.json', 'wrangler.toml'].includes(configured) ? [] : ['--config', configured]
+    await ctx.run('wrangler', ['types', ...(target.typesFile ? [target.typesFile] : []), ...(check ? ['--check'] : []), ...config, ...(wranglerEnv ? ['--env', wranglerEnv] : [])], { cwd: root, label: check ? 'Check generated Worker types' : 'Generate Worker types' })
+  } else if (action === 'check-worker') {
+    await ctx.hooks(target.prepare, ctx.root)
+    // Wrangler's own --dry-run: it builds and validates the bundle and uploads nothing.
+    await ctx.run('wrangler', ['deploy', '--dry-run', ...shared], { cwd: root, label: 'Build the Worker without deploying' })
+  } else if (action === 'seed-d1') {
+    const name = database()
+    requireValue(target.d1Seed, 'Select a Worker target with d1Seed, the SQL file for the local database')
+    const file = inside(root, target.d1Seed)
+    requireValue(ctx.dryRun || existsSync(file), 'The d1Seed file does not exist')
+    await ctx.hooks(target.prepare, ctx.root)
+    // Always --local: this command can never write to the remote database.
+    await ctx.run('wrangler', ['d1', 'execute', name, '--local', '--file', file, ...shared], { cwd: root, label: 'Seed the local D1 database' })
+  } else if (action === 'backup-d1') {
+    const name = database()
+    // {timestamp} (UTC, safe in file names) lets every backup get its own file instead of replacing the last one.
+    const requested = ctx.string('output').replaceAll('{timestamp}', new Date().toISOString().replaceAll(/[:.]/gu, '-'))
+    requireValue(requested, 'backup-d1 needs --output <file>')
+    const output = outputPath(ctx.root, requested)
+    requireValue(ctx.dryRun || ctx.boolean('force') || !existsSync(output), 'The backup file already exists; choose another --output or pass --force')
+    await ctx.hooks(target.prepare, ctx.root)
+    const env = await providerEnvironment(ctx, target)
+    if (!ctx.dryRun) await mkdir(dirname(output), { recursive: true })
+    await ctx.run('wrangler', ['d1', 'export', name, '--remote', '--output', output, ...shared], { cwd: root, env, label: 'Export the remote D1 database' })
+    ctx.log(`${ctx.dryRun ? '[plan]' : '[rds]'} The export holds database content: keep it out of Git and out of shared folders`)
+  } else {
+    // migrate-d1 --local
+    const name = database()
+    await ctx.hooks(target.prepare, ctx.root)
+    await ctx.run('wrangler', ['d1', 'migrations', 'apply', name, '--local', ...shared], { cwd: root, label: 'Apply local D1 migrations' })
+  }
+}
+
 export async function cloudflare(ctx: Context, action: string, fetcher: typeof fetch = fetch) {
-  ctx.requireEnvironment('Cloudflare commands', { implicit: action !== 'promote' && action !== 'rollback' })
+  // `types` describes the Worker's configuration, not a deployment: without --env it uses the target's base settings and Wrangler's top-level configuration.
+  const unscoped = action === 'types' && ctx.flags.env === undefined
+  if (!unscoped) ctx.requireEnvironment('Cloudflare commands', { implicit: action !== 'promote' && action !== 'rollback' })
   const targets = ctx.section('cloudflare').targets
   requireValue(targets && typeof targets === 'object', 'Configure Cloudflare targets')
   const names = Object.keys(targets), name = ctx.string('target', names.length === 1 ? names[0]! : '')
   const base = Object.hasOwn(targets, name) ? targets[name] : undefined
   requireValue(base, 'Select a configured Cloudflare target with --target')
-  const target = { ...base, ...base.environments?.[ctx.environment] }
+  const target = unscoped ? { ...base } : { ...base, ...base.environments?.[ctx.environment] }
   const root = ctx.path(target.root ?? '.')
   requireValue(['worker', 'pages'].includes(target.kind), 'Cloudflare target kind must be worker or pages')
-  const wranglerEnv = target.wranglerEnv === false || (target.wranglerEnv === undefined && ctx.implicitEnvironment) ? undefined : target.wranglerEnv ?? ctx.environment
+  const wranglerEnv = unscoped || target.wranglerEnv === false || (target.wranglerEnv === undefined && ctx.implicitEnvironment) ? undefined : target.wranglerEnv ?? ctx.environment
   const branch = ctx.string('branch', target.branch ?? (ctx.environment === 'production' || ctx.implicitEnvironment ? 'main' : ctx.environment))
   if (action === 'status' || action === 'd1-status' || action === 'promote' || action === 'rollback') {
     await cloudflareRelease(ctx, action, target, root, wranglerEnv, branch, fetcher)
@@ -95,7 +167,7 @@ export async function cloudflare(ctx: Context, action: string, fetcher: typeof f
   }
   if (action === 'setup-pages') {
     requireValue(target.kind === 'pages' && target.projectName && /^[a-z0-9][a-z0-9-]*$/u.test(target.projectName), 'Select a Pages target with a valid projectName')
-    requireValue(ctx.dryRun || ctx.boolean('yes'), 'Pages resource creation requires --yes')
+    await approve(ctx, `Create or update the Pages project ${target.projectName}, its domains and their DNS records?`, 'Pages resource creation requires --yes')
     await ctx.guard(root)
     if (ctx.dryRun) { ctx.log('[plan] Ensure Pages project and configured custom domains; no provider requests'); return }
     const secrets = await credentials(ctx, ctx.config.cloudflare?.credentialsFile)
@@ -125,26 +197,44 @@ export async function cloudflare(ctx: Context, action: string, fetcher: typeof f
   }
   if (action === 'deploy-pages') requireValue(target.kind === 'pages' && target.projectName && target.directory, 'Select a Pages target with projectName and directory')
   else requireValue(target.kind === 'worker' && target.config, 'Select a Worker target with an explicit Wrangler config')
-  if (action === 'migrate-d1') requireValue(target.d1Database, 'Select a Worker target with d1Database')
+  if (['types', 'check-worker', 'seed-d1', 'backup-d1'].includes(action) || (action === 'migrate-d1' && ctx.boolean('local'))) {
+    await workerTool(ctx, action, target, root, wranglerEnv)
+    return
+  }
+  if (action === 'migrate-d1') {
+    requireValue(target.d1Database, 'Select a Worker target with d1Database')
+    requireValue(ctx.dryRun || ctx.boolean('yes') || !unattended(ctx), "cloudflare migrate-d1 needs --yes when nobody can answer: it approves Wrangler's migration question")
+  }
   let secretValues: Record<string, string> | undefined
   // The guard comes first so secrets are not even read for an operation that is not permitted.
   await ctx.guard(root)
   if (action === 'push-secrets') {
-    requireValue(target.secretsFile && target.secretNames?.length, 'Secret upload needs an explicit file and allowlist')
-    requireValue(target.secretNames.every(name => /^[A-Z][A-Z0-9_]*$/u.test(name)), 'Invalid secret name')
+    // --group selects one named subset of the target's secrets; without it the whole secretNames allowlist is used.
+    const group = ctx.string('group')
+    requireValue(!group || (target.secretGroups && Object.hasOwn(target.secretGroups, group)), group ? `Unknown secret group; this target has: ${Object.keys(target.secretGroups ?? {}).join(', ') || 'none'}` : '')
+    const names = group ? target.secretGroups![group] : target.secretNames
+    requireValue(target.secretsFile && names?.length, 'Secret upload needs an explicit file and allowlist' + (target.secretGroups && !group ? ' (choose a group with --group)' : ''))
+    requireValue(names.every(secret => /^[A-Z][A-Z0-9_]*$/u.test(secret)), 'Invalid secret name')
     if (!ctx.dryRun) {
       const file = ctx.path(ctx.string('secrets-file', target.secretsFile))
-      secretValues = await loadSecrets(ctx, name, target.secretNames, file, target.secretsModule)
+      secretValues = await loadSecrets(ctx, name, names, file, target.secretsModule, group || undefined)
     }
   }
   await ctx.hooks(target.prepare, ctx.root)
-  const secrets = !ctx.dryRun && ctx.config.cloudflare?.credentialsFile ? await credentials(ctx, ctx.config.cloudflare.credentialsFile) : {}
-  const providerEnv = { ...(secrets.CLOUDFLARE_API_TOKEN ? { CLOUDFLARE_API_TOKEN: secrets.CLOUDFLARE_API_TOKEN } : {}), ...(target.accountId || secrets.CLOUDFLARE_ACCOUNT_ID ? { CLOUDFLARE_ACCOUNT_ID: target.accountId ?? secrets.CLOUDFLARE_ACCOUNT_ID } : {}) }
+  const providerEnv = await providerEnvironment(ctx, target)
   if (action === 'deploy-pages') await ctx.run('wrangler', ['pages', 'deploy', inside(root, target.directory!), '--project-name', target.projectName!, '--branch', branch, ...(target.commitDirty ? ['--commit-dirty=true'] : [])], { cwd: root, env: providerEnv, label: 'Deploy Pages target' })
   else {
     const shared = ['--config', inside(root, target.config!), ...(wranglerEnv ? ['--env', wranglerEnv] : [])]
-    if (action === 'push-secrets') await ctx.run('wrangler', ['secret', 'bulk', ...shared], { cwd: root, env: providerEnv, input: JSON.stringify(secretValues ?? {}), label: 'Upload allowlisted Worker secrets' })
-    else if (action === 'migrate-d1') await ctx.run('wrangler', ['d1', 'migrations', 'apply', target.d1Database!, '--remote', ...shared], { cwd: root, env: providerEnv, label: 'Apply remote D1 migrations' })
-    else await ctx.run('wrangler', ['deploy', ...shared], { cwd: root, env: providerEnv, label: 'Deploy Worker target' })
+    if (action === 'push-secrets') {
+      await requireWorker(ctx, root, shared, providerEnv)
+      await ctx.run('wrangler', ['secret', 'bulk', ...shared], { cwd: root, env: providerEnv, input: JSON.stringify(secretValues ?? {}), label: 'Upload allowlisted Worker secrets' })
+    }
+    else {
+      // CI=true makes Wrangler take its preset answer, so only --yes sets it for these two calls.
+      const approved = ctx.boolean('yes'), env = approved ? { ...providerEnv, CI: 'true' } : providerEnv
+      if (action === 'migrate-d1') await ctx.run('wrangler', ['d1', 'migrations', 'apply', target.d1Database!, '--remote', ...shared], { cwd: root, env, label: 'Apply remote D1 migrations' })
+      // Without --yes, --strict aborts on remote conflicts that Wrangler would otherwise overwrite unasked.
+      else await ctx.run('wrangler', ['deploy', ...shared, ...(!approved && unattended(ctx) ? ['--strict'] : [])], { cwd: root, env, label: 'Deploy Worker target' })
+    }
   }
 }

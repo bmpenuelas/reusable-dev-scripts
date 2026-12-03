@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import { Failure, requireValue, writeChanged } from './runtime.js'
 import type { Context } from './context.js'
@@ -35,16 +35,23 @@ async function workspaceLocks(ctx: Context, directory: string) {
   return []
 }
 
-export async function bumpNpmVersion(ctx: Context, manifest: string, bump: string, label: string) {
+/** Puts back the exact bytes of every file the bump may have changed. */
+export type UndoBump = () => Promise<void>
+
+/** Returns an undo for the manifest and the npm lockfiles that are touched, so a later failure can leave the version as it was. */
+export async function bumpNpmVersion(ctx: Context, manifest: string, bump: string, label: string): Promise<UndoBump> {
   const path = ctx.path(manifest), directory = dirname(path)
   requireValue(basename(path) === 'package.json', '--bump requires an owning package.json')
   for (const name of lockNames) ctx.path(join(directory, name))
   const locks = await workspaceLocks(ctx, directory)
+  const touched = [...new Set([path, ...lockNames.map(name => join(directory, name)), ...locks.map(lock => lock.path)])].filter(file => existsSync(file))
+  const originals = ctx.dryRun ? [] : await Promise.all(touched.map(async file => [file, await readFile(file)] as const))
+  const undo: UndoBump = async () => { for (const [file, bytes] of originals) await writeFile(file, bytes) }
   // npm updates the selected manifest and colocated locks. Keep workspace reify disabled.
   await ctx.run('npm', ['--prefix', directory, '--workspaces=false', 'version', bump, '--no-git-tag-version', '--ignore-scripts'], { cwd: directory, label })
-  if (!locks.length) return
+  if (!locks.length) return undo
   ctx.log(`${ctx.dryRun ? '[plan]' : '[rds]'} Sync npm workspace lockfile version`)
-  if (ctx.dryRun) return
+  if (ctx.dryRun) return undo
   const { version } = parseJson(await readFile(path, 'utf8'), 'bumped package.json')
   requireValue(typeof version === 'string' && version.length, 'The bumped package.json must have a version')
   for (const { path, source, data, entry } of locks) {
@@ -56,4 +63,5 @@ export async function bumpNpmVersion(ctx: Context, manifest: string, bump: strin
     const trailing = /[ \t\r\n]*$/u.exec(source)![0]
     await writeChanged(path, bom + JSON.stringify(data, null, indent).replaceAll('\n', newline) + trailing)
   }
+  return undo
 }

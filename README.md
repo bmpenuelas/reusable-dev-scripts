@@ -116,6 +116,16 @@ npm exec -- rds vue build --banner
 
 For CI, set `RDS_BANNERS=0` or `RDS_BANNERS=1` in the job environment. CLI flags override that variable, which overrides project config. Step logs and error diagnostics remain enabled. See [result banners](docs/commands.md#result-banners) for color controls and startup-error behavior.
 
+## Non-interactive runs
+
+Add `--non-interactive` to any command, or set `RDS_NON_INTERACTIVE=1`, so a script is not left waiting at a question:
+
+```sh
+npm exec -- rds cloudflare migrate-d1 --env staging --non-interactive --yes
+```
+
+It does not stand in for the confirmations `rds` checks: a command that needs a decision fails until you pass `--yes` or the flag it names, and protected environments still need `--allow-production`. Tools run through `exec`, `platformio` or project hooks are different: they may answer their own questions, often "yes". Without it everything behaves as before, and `--interactive` makes `rds` ask where it would otherwise require a flag. Read the [per-command rules and limits](docs/commands.md#non-interactive-and-interactive-runs) first.
+
 ## Install the agent skill
 
 After installing the npm dependency, run from the consuming project's root:
@@ -148,6 +158,7 @@ npm exec -- rds skill install --output .claude/skills/reusable-dev-scripts
 | Install the adoption skill for an agent | [Install the agent skill](#install-the-agent-skill) |
 | Resolve a setup or workflow error | [Troubleshooting](docs/troubleshooting.md) |
 | Understand side effects and trust boundaries | [Safety model](docs/safety.md) |
+| Run commands in scripts without questions | [Non-interactive and interactive runs](docs/commands.md#non-interactive-and-interactive-runs) |
 | Contribute or prepare a release | [Design and development](docs/design.md) |
 
 ## Command families
@@ -159,19 +170,20 @@ Each command below starts with `rds`. Configure only the modules you use.
 | Runtime | `exec -- <command> [args]` |
 | Agent skill | `skill install` |
 | Vue/Vite | `vue build` |
-| Capacitor | `capacitor sync`, `copy`, `open`, `live`, `versions`, `prepare`, `assets`, `locales`, `check-locales`, `register-locales`, `screenshots` |
+| Capacitor | `capacitor sync`, `copy`, `open`, `run`, `live`, `versions`, `prepare`, `assets`, `locales`, `check-locales`, `register-locales`, `screenshots` |
 | Android | `android build` (with `--kind <name>` for project-defined build settings), `install`, `inspect`, `start-adb` |
 | Store media | `media list`, `scaffold`, `view`, `capture`, `render`, `check`, `sheet` |
 | Mobile stores | `store scaffold`, `check`, `changelog`, `export`, `upload-listing`, `upload-build`, `pull`, `doctor`, `verify`, `run` |
 | VS Code | `vscode package`, `publish` |
 | Electron | `electron dev`, `assets`, `clean`, `build`, `notarize`, `check-signing-identity` |
 | Native Swift | `swift icons`, `bundle` |
-| Cloudflare | `cloudflare setup-pages`, `deploy-worker`, `migrate-d1`, `d1-status`, `deploy-pages`, `push-secrets`, `status`, `promote`, `rollback` |
+| Cloudflare | `cloudflare setup-pages`, `deploy-worker`, `migrate-d1` (`--local` for the local database), `d1-status`, `seed-d1`, `backup-d1`, `types`, `check-worker`, `deploy-pages`, `push-secrets`, `status`, `promote`, `rollback` |
 | Hostinger | `hostinger setup`, `deploy`, `status` |
 | Hosting reset | `hosting reset`, `drop`, `recreate` (destructive, unprotected environments only) |
 | Browser extensions | `browser package` |
 | Local development | `dev start`, `dev tabs`, `wait tcp`, `wait http`, `env template`, `validate`, `generate`, `check`, `prisma migrate`, `status` |
 | App links | `app-links generate`, `check` |
+| Pinned downloads | `vendor update`, `install`, `lock`, `check` (files, unpacked archives, GitHub release assets) |
 | Firmware tooling | `platformio -- <pio arguments>`, `esp32 check-size` |
 
 Get exact supported flags without loading application configuration:

@@ -12,10 +12,13 @@ The CLI separates workflows by project kind. A change for a Swift bundle should 
 | [src/context.ts](../src/context.ts) | Environment selection, bounded hooks, guards and dry-run |
 | [src/runtime.ts](../src/runtime.ts) | Consumer tool resolution, argv execution, signals, paths and safe writes |
 | [src/result.ts](../src/result.ts) | Executable-only result banners, output preferences and exit-code preservation |
+| [src/interaction.ts](../src/interaction.ts) | Non-interactive and interactive modes, `rds`'s own questions and approvals |
 | [src/capacitor.ts](../src/capacitor.ts) / [src/android.ts](../src/android.ts) | Native workflow mechanics |
 | [src/versions.ts](../src/versions.ts) | Version preflight and monotonic native numbering |
 | [src/images.ts](../src/images.ts) / [src/screenshots.ts](../src/screenshots.ts) | Normalized assets, locale outputs, capture and resizing |
 | [src/locale-registration.ts](../src/locale-registration.ts) / [src/pbxproj.ts](../src/pbxproj.ts) | Read-only locale declaration checks, and verified, position-preserving Android/Xcode registration |
+| [src/archive.ts](../src/archive.ts) | Zip and tar.gz reading that refuses links, unsafe paths and oversized archives; nothing is written there |
+| [src/vendor.ts](../src/vendor.ts) | HTTPS downloads pinned by a SHA-256 lock file, with a size limit and redirect rules |
 | [src/app-links.ts](../src/app-links.ts) | Association files from explicit identities, with refusal to drop unmanaged declarations |
 | [src/apk.ts](../src/apk.ts) / [src/signing.ts](../src/signing.ts) / [src/firmware-size.ts](../src/firmware-size.ts) | Read-only artifact, keychain identity and firmware budget checks; policy stays with the consumer |
 | [src/store.ts](../src/store.ts) / [support/store](../support/store/) | Metadata checks, locked shared Fastlane lanes and Ruby invocation |

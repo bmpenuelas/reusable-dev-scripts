@@ -1,6 +1,7 @@
 import { resolve } from 'node:path'
 import { inside, requireValue, runProcess } from './runtime.js'
 import { validateCommand } from './config.js'
+import { interactionMode, type Interaction } from './interaction.js'
 import type { MediaHost } from './media-render.js'
 import type { Command, Config, Flags, Invocation, Runner } from './types.js'
 
@@ -15,6 +16,9 @@ export class Context {
   /** True when no environment was named anywhere and the neutral one was assumed (a project without environments). */
   implicitEnvironment = false
   readonly dryRun: boolean
+  readonly interaction: Interaction
+  /** Answers rds's own questions; tests inject a fake, otherwise the terminal is used. */
+  prompter?: (question: string) => Promise<string>
   /** Browser access for the media commands; tests inject a fake, otherwise the project's own Playwright is used. */
   mediaHost?: MediaHost
   readonly plan: Invocation[] = []
@@ -23,6 +27,7 @@ export class Context {
   constructor(public root: string, public config: Config, public flags: Flags, public runner: Runner = runProcess, public log: (message: string) => void = console.log) {
     this.environment = this.string('env', 'development'); this.dryRun = flags['dry-run'] === true
     requireValue(/^[a-zA-Z][\w-]*$/u.test(this.environment), 'Invalid environment name')
+    this.interaction = interactionMode(flags)
   }
   /**
    * Commands that act on a named environment (cloudflare, hostinger, hosting, env, prisma) need one chosen on purpose.
@@ -50,7 +55,13 @@ export class Context {
   path(path = '.'): string { return inside(this.root, path) }
   section<T extends keyof Config>(key: T): NonNullable<Config[T]> { const value = this.config[key]; requireValue(value, `Configure ${key} in reusable-dev-scripts.config.mjs first`); return value as NonNullable<Config[T]> }
   async run(command: string, args: string[], options: Partial<Omit<Invocation, 'command' | 'args'>> = {}) {
-    const invocation = { command, args, cwd: options.cwd ?? this.root, ...options, env: { ...process.env, ...options.env, RDS_ENV: this.environment, ...(this.resultBannerOwner ? { RDS_BANNER_OWNER: '1' } : {}) } }
+    // A detached program is a window opened for the user to work in (dev tabs), so it stays interactive.
+    const silent = this.interaction === 'never' && !options.detached
+    // CI=true is what Wrangler, Capacitor, Fastlane and other tools read as "do not ask".
+    const mode: NodeJS.ProcessEnv = silent ? { CI: 'true', RDS_NON_INTERACTIVE: '1' } : this.flags.interactive ? { RDS_NON_INTERACTIVE: '0' } : {}
+    const invocation = { command, args, cwd: options.cwd ?? this.root, ...options, ...(silent ? { closeStdin: true } : {}), env: { ...process.env, ...options.env, RDS_ENV: this.environment, ...(this.resultBannerOwner ? { RDS_BANNER_OWNER: '1' } : {}), ...mode } }
+    // The variable must not follow the user into a new window either, however this run was made non-interactive.
+    if (options.detached) delete (invocation.env as NodeJS.ProcessEnv).RDS_NON_INTERACTIVE
     this.plan.push(invocation)
     // Never log argv, stdin, environment values or child error objects: they can contain credentials.
     this.log(`${this.dryRun ? '[plan]' : '[rds]'} ${options.label ?? command}`)
@@ -69,12 +80,16 @@ export class Context {
       await this.run(expanded[0]!, expanded.slice(1), { cwd, env, label: 'Project hook' })
     }
   }
+  private isProtected(): boolean { return (this.config.production?.environments ?? ['production']).includes(this.environment) }
+  requireProductionFlag(): void {
+    requireValue(!this.isProtected() || this.dryRun || this.boolean('allow-production'), 'Production operation requires --allow-production')
+  }
   async guard(cwd = this.root, platform = '') {
-    if (!(this.config.production?.environments ?? ['production']).includes(this.environment)) return
-    requireValue(this.dryRun || this.boolean('allow-production'), 'Production operation requires --allow-production')
+    if (!this.isProtected()) return
+    this.requireProductionFlag()
     await this.hooks(this.config.production?.verify, this.root, platform)
   }
-  moduleRoot(key: 'vue' | 'capacitor' | 'android' | 'store' | 'electron' | 'swift' | 'vscode' | 'browser' | 'dev' | 'prisma' | 'platformio' | 'media'): string {
+  moduleRoot(key: 'vue' | 'capacitor' | 'android' | 'store' | 'electron' | 'swift' | 'vscode' | 'browser' | 'dev' | 'prisma' | 'platformio' | 'media' | 'vendor'): string {
     return this.path(this.config[key]?.root ?? '.')
   }
 }

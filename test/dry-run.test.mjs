@@ -16,11 +16,12 @@ test('every public command can plan without writes, subprocesses or credential v
   const config = {
     version: 1, vue: { typecheck: 'noEmit' },
     capacitor: { platforms: ['android'], assets: { source: 'icon.png' }, locales: { defaultLocale: 'en', locales: { en: { title: 'Example' } }, targets: [{ format: 'android', directory: 'android/app/src/main/res' }] }, localeRegistration: { android: {}, ios: { targets: [{ name: 'App', files: ['InfoPlist.strings'] }] } } },
+    vendor: { files: [{ path: 'vendor/never-downloaded.js', url: 'https://example.test/never-downloaded.js' }] },
     appLinks: { directory: 'web/public', apple: [{ teamId: 'ABCDE12345', bundleId: 'app.fixture', paths: ['/open/*'] }] },
     android: { appId: 'app.fixture' },
     store: { root: 'store', locales: ['en-US'], androidId: 'app.fixture', playKey: 'never-read-credentials.json' },
     vscode: {}, electron: { assets: { source: 'icon.png', outputs: [{ path: 'desktop/icon.png', width: 16 }] } }, swift: { executable: 'Example', plist: 'Info.plist', entitlements: 'app.entitlements', icon: 'icon.png' },
-    cloudflare: { targets: { worker: { kind: 'worker', config: 'wrangler.toml', d1Database: 'fixture-db', secretsFile: 'never-read-credentials.json', secretNames: ['SESSION_SECRET'] }, pages: { kind: 'pages', directory: 'web', projectName: 'fixture' } } },
+    cloudflare: { targets: { worker: { kind: 'worker', config: 'wrangler.toml', d1Database: 'fixture-db', d1Seed: 'seed/never-run.sql', typesFile: 'worker-configuration.d.ts', secretsFile: 'never-read-credentials.json', secretNames: ['SESSION_SECRET'] }, pages: { kind: 'pages', directory: 'web', projectName: 'fixture' } } },
     hostinger: { targets: { api: { domain: 'api.example.com', username: 'account_example', directory: 'bundle', envFile: 'never-read.env', databaseVariable: 'DATABASE_URL' } } },
     browser: { directory: 'extension/dist', output: 'extension.zip' },
     dev: { processes: [{ name: 'one', command: ['node', '-e', 'NEVER_EXECUTE_OR_LOG_SECRET'] }, { name: 'two', command: ['node', '-e', ''] }] },
@@ -40,6 +41,7 @@ test('every public command can plan without writes, subprocesses or credential v
     if (['cloudflare promote', 'cloudflare rollback'].includes(command)) args.push('--version-id', '00000000-0000-4000-8000-000000000001')
     if (command.startsWith('hosting ')) args.push('--env', 'staging', '--pages-target', 'pages')
     if (command.startsWith('hostinger')) args.push('--env', 'staging')
+    if (command === 'cloudflare backup-d1') args.push('--output', 'backups/never-written.sql')
     if (command === 'electron notarize') args.push('--profile', 'fixture-profile', '--preflight')
     if (command.startsWith('env ') || command.startsWith('prisma ')) args.push('--env', 'staging')
     if (command === 'exec') args.push('--', 'node', '-e', 'NEVER_EXECUTE_OR_LOG_SECRET')

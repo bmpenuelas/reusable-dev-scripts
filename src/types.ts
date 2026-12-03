@@ -2,7 +2,7 @@ export type Command = readonly [string, ...string[]]
 export type Hooks = { prepare?: Command[]; prepareByEnv?: Record<string, Command[]>; build?: Command; buildByPlatform?: Partial<Record<'android' | 'ios', Command>>; environment?: Record<string, string>; environmentByPlatform?: Partial<Record<'android' | 'ios', Record<string, string>>>; afterBuild?: Command[]; afterSync?: Command[]; verify?: Command[] }
 export type Flags = Record<string, string | boolean>
 /** `prefix` streams each output line with that prefix instead of inheriting stdio (used by concurrent runs). */
-export interface Invocation { command: string; args: string[]; cwd: string; env?: NodeJS.ProcessEnv; input?: string; capture?: boolean; label?: string; timeout?: number; signal?: AbortSignal; prefix?: string; /** Start the program in the background and return once it launched; its output and exit status are not observed (used to open terminal windows). */ detached?: boolean; /** Defaults to [0]; only opt into a tool's documented nonzero success convention. */ successExitCodes?: readonly number[]; /** Defaults to true; explicit GUI launches can request a visible window. */ windowsHide?: boolean }
+export interface Invocation { command: string; args: string[]; cwd: string; env?: NodeJS.ProcessEnv; input?: string; capture?: boolean; label?: string; timeout?: number; signal?: AbortSignal; prefix?: string; /** Start the program in the background and return once it launched; its output and exit status are not observed (used to open terminal windows). */ detached?: boolean; /** Defaults to [0]; only opt into a tool's documented nonzero success convention. */ successExitCodes?: readonly number[]; /** Defaults to true; explicit GUI launches can request a visible window. */ windowsHide?: boolean; /** Do not hand a terminal to the program: its input is empty unless it is already a pipe or a file, or `input` is set. */ closeStdin?: boolean }
 export interface Result { stdout: string; stderr: string }
 export type Runner = (invocation: Invocation) => Promise<Result>
 export interface AssetCopy { source: string; path: string; normalize?: 'png' }
@@ -35,6 +35,17 @@ export interface AppLinks {
   android?: { packageName: string; fingerprints: string[] }[]
   apple?: { teamId: string; bundleId: string; paths: string[] }[]
 }
+/** Which files of a downloaded archive are kept. `strip` drops leading path segments; patterns use `*`, `**` and `?`. */
+export interface VendorExtract { strip?: number; include?: string[]; exclude?: string[] }
+/** A release asset of a GitHub repository. Without `tag` the latest release is looked up by `vendor update`; `{tag}` in `asset` stands for the resolved tag. */
+export interface VendorGithub { repo: string; tag?: string; asset: string }
+/**
+ * One pinned download. `path` is relative to the vendor root: a file, or with `extract` the folder the archive is unpacked into.
+ * Give exactly one source: an HTTPS `url` or a `github` release asset.
+ */
+export interface VendorFile { path: string; url?: string; github?: VendorGithub; extract?: VendorExtract }
+/** An electron-builder artifact name template, or one per architecture. */
+export type ElectronArtifactName = string | { arm64?: string; x64?: string }
 export interface Config {
   version: 1;
   /** Environment used by cloudflare, hostinger, hosting, env and prisma commands when --env is omitted (single-environment projects). */
@@ -42,18 +53,20 @@ export interface Config {
   output?: { banners?: boolean };
   production?: { environments?: string[]; verify?: Command[] };
   vue?: { root?: string; typecheck?: 'build' | 'noEmit' | false; modes?: Record<string, string> };
-  capacitor?: Hooks & { root?: string; /** Config-root-relative version source. With --bump it must be the owning package.json. */ packageJson?: string; platforms?: ('android' | 'ios')[]; androidProject?: string; iosProject?: string; assets?: Images & { native?: boolean }; locales?: NativeLocales; localeRegistration?: LocaleRegistration; live?: { host?: string; port?: number; https?: boolean; ca?: string; timeout?: number }; screenshots?: { output?: string; sizes?: { width: number; height: number }[] }; /** More Gradle modules (for example a Wear OS app) that share the package version. `project` is the module's build.gradle relative to the Capacitor root; `versionCodeOffset` is added to the native build number so each form factor gets its own version code. */ androidModules?: { project: string; versionCodeOffset?: number }[] };
+  capacitor?: Hooks & { root?: string; /** Config-root-relative version source. With --bump it must be the owning package.json. */ packageJson?: string; platforms?: ('android' | 'ios')[]; androidProject?: string; iosProject?: string; assets?: Images & { native?: boolean }; locales?: NativeLocales; localeRegistration?: LocaleRegistration; live?: { /** An address, or `auto` for this machine's first private IPv4 address. Default 127.0.0.1. */ host?: string; port?: number; https?: boolean; ca?: string; timeout?: number; /** Use a dev server that is already answering at the address instead of failing on its port; rds then does not start or stop one. */ reuseServer?: boolean }; screenshots?: { output?: string; sizes?: { width: number; height: number }[] }; /** More Gradle modules (for example a Wear OS app) that share the package version. `project` is the module's build.gradle relative to the Capacitor root; `versionCodeOffset` is added to the native build number so each form factor gets its own version code. */ androidModules?: { project: string; versionCodeOffset?: number }[] };
   /** Extra build settings (`NAME=value`) per platform and build kind. iOS: Xcode build settings for `release` and `testflight-only` builds. Android: Gradle project properties (`-PNAME=value`) for `debug` and `release` builds and for custom kinds selected with `android build --kind`. `all` applies to every build of the platform. Signing, version and build-configuration settings are rejected. */
   buildSettings?: { android?: Record<string, string[]>; ios?: Partial<Record<'all' | 'release' | 'testflight-only', string[]>> };
   android?: { root?: string; appId?: string; module?: string; apk?: string; aab?: string; mapping?: string; javaHome?: string; sdkRoot?: string };
   store?: { root?: string; locales?: (string | { app: string; android: string; ios: string })[]; appLocales?: string[]; defaultLocale?: string; defaultLocales?: { android: string; ios: string }; iosDevices?: { iphone: boolean; ipad: boolean; watch: boolean }; androidId?: string; iosId?: string; appleKey?: string; playKey?: string; allowExternalCredentials?: boolean; iosProject?: string; iosScheme?: string; hooks?: { beforeUpload?: Command[]; afterBuildUpload?: Command[] }; versionPackage?: string };
-  electron?: { root?: string; url?: string; start?: Command; assets?: Images & { ico?: string; icns?: string; windowsCornerRadius?: number }; output?: string; builderConfig?: string; notaryProfile?: string; prepare?: Command[] };
+  electron?: { root?: string; /** electron-builder artifact name template (`${version}`, `${ext}`, `${arch}`), or one per architecture. A map keyed by mac, windows and linux scopes it to those platforms. With a per-architecture map, `--arch all` builds each architecture in its own electron-builder run. */ artifactName?: ElectronArtifactName | { mac?: ElectronArtifactName; windows?: ElectronArtifactName; linux?: ElectronArtifactName }; url?: string; start?: Command; assets?: Images & { ico?: string; icns?: string; windowsCornerRadius?: number }; output?: string; builderConfig?: string; notaryProfile?: string; prepare?: Command[] };
   swift?: { root?: string; executable?: string; plist?: string; resources?: string; entitlements?: string; output?: string; identity?: string; icon?: string; iconOutput?: string };
   vscode?: { root?: string; prepare?: Command[]; noDependencies?: boolean; output?: string };
   cloudflare?: { credentialsFile?: string; targets: Record<string, CloudflareTarget> };
   hostinger?: { credentialsFile?: string; targets: Record<string, HostingerTarget> };
   browser?: { root?: string; directory: string; output: string; prepare?: Command[] };
   appLinks?: AppLinks;
+  /** Files downloaded over HTTPS and pinned by SHA-256 in a committed lock file; see `vendor update|install|check`. `root` is the base of every `path`; `lockFile` defaults to vendor.lock.json inside it. */
+  vendor?: { root?: string; lockFile?: string; /** Largest accepted download in bytes (default 64 MiB). */ maxBytes?: number; /** Largest total size an archive may unpack to (default 1 GiB). */ maxExtractedBytes?: number; files: VendorFile[] };
   dev?: { root?: string; processes: DevProcess[] };
   wait?: { targets: Record<string, WaitTarget> };
   env?: { directory?: string; module: string; environments?: string[]; autoCreate?: string[]; hints?: { template?: string; generate?: string } };
@@ -128,12 +141,12 @@ export interface EnvModule {
   header?(environment: string): string[];
 }
 
-export interface CloudflareSettings { kind: 'worker' | 'pages'; root?: string; config?: string; directory?: string; projectName?: string; accountId?: string; domains?: string[]; secretsFile?: string; secretNames?: string[]; commitDirty?: boolean; branch?: string; wranglerEnv?: string | false; prepare?: Command[]; /** Pages: the zone that hosts `domains`; `setup-pages` then also keeps a proxied CNAME to the project for each domain. */ zoneId?: string; /** Pages: with `zoneId` and one apex domain, `setup-pages` redirects www to it (proxied CNAME plus a Single Redirect rule). */ wwwRedirect?: boolean; /** Identifier of that redirect rule; defaults to rds_www_redirect. Keep an existing rule's ref to adopt it. */ redirectRef?: string; /** Worker: D1 database name for `migrate-d1`. */ d1Database?: string; /** Worker: a project module (path relative to the config root) whose `secrets` function adds project rules to `push-secrets`; see SecretsModule. */ secretsModule?: string }
+export interface CloudflareSettings { kind: 'worker' | 'pages'; root?: string; config?: string; directory?: string; projectName?: string; accountId?: string; domains?: string[]; secretsFile?: string; secretNames?: string[]; /** Named subsets of secret names for `push-secrets --group <name>`, so a project that enables providers one at a time needs one target. */ secretGroups?: Record<string, string[]>; commitDirty?: boolean; branch?: string; wranglerEnv?: string | false; prepare?: Command[]; /** Pages: the zone that hosts `domains`; `setup-pages` then also keeps a proxied CNAME to the project for each domain. */ zoneId?: string; /** Pages: with `zoneId` and one apex domain, `setup-pages` redirects www to it (proxied CNAME plus a Single Redirect rule). */ wwwRedirect?: boolean; /** Identifier of that redirect rule; defaults to rds_www_redirect. Keep an existing rule's ref to adopt it. */ redirectRef?: string; /** Worker: D1 database name for `migrate-d1`, `seed-d1` and `backup-d1`. */ d1Database?: string; /** Worker: SQL file (relative to the target root) that `seed-d1` runs against the local database. */ d1Seed?: string; /** Worker: file (relative to the target root) that `types` writes and checks; Wrangler's default when omitted. */ typesFile?: string; /** Worker: a project module (path relative to the config root) whose `secrets` function adds project rules to `push-secrets`; see SecretsModule. */ secretsModule?: string }
 export interface CloudflareTarget extends CloudflareSettings { environments?: Record<string, Partial<CloudflareSettings>> }
 export interface HostingerSettings { domain?: string; username?: string; directory?: string; envFile?: string; excludeEnv?: string[]; databaseVariable?: string; nodeVersion?: 22 | 24; entryFile?: string; buildScript?: string; cron?: { command: string; schedule: string } }
 export interface HostingerTarget extends HostingerSettings { environments?: Record<string, Partial<HostingerSettings>> }
 /** What `secretsModule.secrets` receives. `values` is the strictly parsed secrets file (a frozen copy); `file` is its absolute path. */
-export interface SecretsInput { environment: string; target: string; file: string; root: string; values: Readonly<Record<string, string>> }
+export interface SecretsInput { environment: string; target: string; /** The `--group` of this upload, when one was given. */ group?: string; file: string; root: string; values: Readonly<Record<string, string>> }
 /**
  * Contract of the project module named by `cloudflare.targets.<name>.secretsModule`. It runs after the file was parsed and
  * before anything is uploaded or prepared. Throw to stop the upload (never put a secret value in the message). Return the

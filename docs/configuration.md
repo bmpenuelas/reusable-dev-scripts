@@ -253,6 +253,12 @@ export default {
         secretNames: ['SESSION_SECRET', 'SERVICE_API_KEY'],
         // Optional project rules for push-secrets (provenance, strength, derived values); see the Cloudflare command reference.
         secretsModule: 'scripts/worker-secrets.mjs',
+        // Optional, for the local Worker commands (migrate-d1 --local, seed-d1, types): the D1 database, its local seed file and the generated types file.
+        d1Database: 'example-db',
+        d1Seed: 'seed/dev.sql',
+        typesFile: 'worker-configuration.d.ts',
+        // Alternatively to secretNames: named subsets for `push-secrets --group <name>`.
+        secretGroups: { core: ['SESSION_SECRET'], payments: ['SERVICE_API_KEY'] },
       },
       website: {
         kind: 'pages',
@@ -264,7 +270,24 @@ export default {
 }
 ```
 
-Select a target and explicit environment when invoking a Cloudflare command. Keep account configuration, domains, header policy and secret generation local. See [Cloudflare commands](commands.md#cloudflare) and the [safety model](safety.md) before deploying.
+Select a target and explicit environment when invoking a Cloudflare command (`types` needs none). Keep account configuration, domains, header policy and secret generation local. See [Cloudflare commands](commands.md#cloudflare) and the [safety model](safety.md) before deploying.
+
+## Pin downloaded files
+
+```js
+export default {
+  version: 1,
+  vendor: {
+    lockFile: 'vendor.lock.json',
+    files: [
+      { path: 'localScripts/example.min.js', url: 'https://example.com/example.min.js' },
+      { path: 'localScripts/skins/dark.js', url: 'https://example.com/skins/dark.js' },
+    ],
+  },
+}
+```
+
+Run `rds vendor update` once and commit the files with `vendor.lock.json`; run `rds vendor check` in CI. See [pinned downloads](commands.md#pinned-downloads).
 
 ## Build settings
 

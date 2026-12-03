@@ -111,6 +111,7 @@ export async function store(ctx: Context, action: string, forwarded: string[]) {
       requireValue(forwarded.slice(2).filter(x => x.startsWith('testflight_only:')).every(x => x === 'testflight_only:true' || x === 'testflight_only:false'), 'testflight_only must be true or false')
       requireValue(!forwarded.slice(2).some(x => x.startsWith('testflight_only:')) || (forwarded[0] === 'ios' && forwarded[1] === 'internal'), 'testflight_only applies only to the iOS internal lane')
       requireValue(!(forwarded[0] === 'ios' && forwarded[1] === 'internal' && forwarded.slice(2).some(x => x.startsWith('validate:'))), 'TestFlight has no validation-only upload; use --dry-run')
+      requireValue(ctx.interaction !== 'never' || !forwarded.slice(2).some(x => x.startsWith('confirm:') && !['confirm:false', 'confirm:no'].includes(x)), 'confirm:true waits for an answer; omit it with --non-interactive')
       uploading = !['pull', 'doctor', 'verify'].includes(forwarded[1]!)
       scope = forwarded[1] === 'listing' ? 'text' : ['images', 'screenshots', 'previews'].includes(forwarded[1]!) ? 'media' : 'all'
     }

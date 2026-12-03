@@ -4,6 +4,7 @@ import { createRequire } from 'node:module'
 import { dirname, isAbsolute, join, relative } from 'node:path'
 import { setTimeout as pause } from 'node:timers/promises'
 import { credentials, isUuid, payload, record, remoteJson, rows } from './remote.js'
+import { approve } from './interaction.js'
 import { inside, requireValue } from './runtime.js'
 import type { Context } from './context.js'
 import type { CloudflareSettings } from './types.js'
@@ -79,7 +80,7 @@ export async function cloudflareRelease(ctx: Context, action: ReleaseAction, tar
   const configPath = !pages ? inside(root, target.config!) : undefined
   if (write) {
     requireValue(isUuid(id), pages ? 'Pages rollback requires --deployment-id with a deployment UUID' : 'Worker release changes require --version-id with a version UUID')
-    requireValue(ctx.dryRun || ctx.boolean('yes'), 'Cloudflare release changes require --yes')
+    await approve(ctx, `Cloudflare ${action} in ${ctx.environment}: switch ${pages ? `Pages project ${target.projectName}` : 'the Worker'} to ${id}?`, 'Cloudflare release changes require --yes')
     await ctx.guard()
   }
   const label = pages ? `Pages ${target.projectName} branch ${branch}` : action === 'd1-status' ? `D1 ${target.d1Database}` : `Worker (${env ?? 'top-level'} Wrangler config)`

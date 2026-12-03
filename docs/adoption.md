@@ -91,6 +91,7 @@ Keep an acceptance record of commands and artifact checks, without credentials o
 | Existing behavior | Shared implementation |
 | --- | --- |
 | Typecheck Vue, then build | `rds vue build` |
+| Run a release script without anyone answering | `RDS_NON_INTERACTIVE=1`, plus `--yes` on each command that needs approval ([rules](commands.md#non-interactive-and-interactive-runs)) |
 | Build/sync Android and open its IDE | `rds capacitor sync --platform android --open` |
 | Staging iOS synchronization | `rds capacitor sync --platform ios --env staging` |
 | Prepare a new native patch release | `rds capacitor prepare --platform android --bump patch` |
@@ -119,6 +120,10 @@ Keep an acceptance record of commands and artifact checks, without credentials o
 | Call `aapt` to read an APK's permissions | `rds android inspect --artifact <apk> --format json`, with your own rules on the output |
 | Check a Developer ID certificate before a macOS build | `rds electron check-signing-identity` |
 | Fail CI when firmware no longer fits its OTA slot | `rds esp32 check-size --artifact <bin> --partitions <csv> --min-free-bytes <n>` (`--format json` for the numbers) |
+| Apply D1 migrations or seed data to the local database | `rds cloudflare migrate-d1 --local` / `seed-d1` (`d1Database`, `d1Seed`) |
+| Generate or verify `worker-configuration.d.ts` | `rds cloudflare types [--check]` (`typesFile`) |
+| Build a Worker without deploying, or export a D1 database | `rds cloudflare check-worker` / `backup-d1 --output <file>` |
+| Re-download vendored scripts or binaries by hand | `vendor.files` with `rds vendor update`, `install` and `check` (SHA-256 lock) |
 | Template, validate and generate environment files | `rds env template|validate|generate|check --env <name>` |
 | Migrate a staging or production database | `rds prisma migrate --env staging` |
 

@@ -6,6 +6,7 @@ import { requireValue } from './runtime.js'
 import { validateMedia } from './media-catalog.js'
 import { validateBuildSettings } from './build-settings.js'
 import { validateAppLinks } from './app-links.js'
+import { validateVendor } from './vendor.js'
 import { validateLocaleRegistration } from './locale-registration.js'
 import type { Config, Command } from './types.js'
 
@@ -14,7 +15,7 @@ export function validateConfig(value: unknown): Config {
   requireValue(value && typeof value === 'object' && !Array.isArray(value), 'Configuration must be an object')
   const data = value as Record<string, unknown>
   requireValue(data.version === 1, 'Configuration version must be 1')
-  const allowed = ['version', 'output', 'production', 'vue', 'capacitor', 'android', 'store', 'electron', 'swift', 'vscode', 'cloudflare', 'browser', 'dev', 'wait', 'env', 'prisma', 'platformio', 'buildSettings', 'media', 'hostinger', 'defaultEnvironment', 'appLinks']
+  const allowed = ['version', 'output', 'production', 'vue', 'capacitor', 'android', 'store', 'electron', 'swift', 'vscode', 'cloudflare', 'browser', 'dev', 'wait', 'env', 'prisma', 'platformio', 'buildSettings', 'media', 'hostinger', 'defaultEnvironment', 'appLinks', 'vendor']
   for (const [key, section] of Object.entries(data)) {
     requireValue(allowed.includes(key), `Unknown configuration section: ${key}`)
     if (key !== 'version' && key !== 'defaultEnvironment') requireValue(section && typeof section === 'object' && !Array.isArray(section), `Invalid ${key} configuration`)
@@ -25,10 +26,10 @@ export function validateConfig(value: unknown): Config {
     capacitor: ['root', 'packageJson', 'platforms', 'androidProject', 'iosProject', 'assets', 'locales', 'live', 'screenshots', 'prepare', 'prepareByEnv', 'build', 'buildByPlatform', 'environment', 'environmentByPlatform', 'afterBuild', 'afterSync', 'verify', 'androidModules', 'localeRegistration'],
     android: ['root', 'appId', 'module', 'apk', 'aab', 'mapping', 'javaHome', 'sdkRoot'],
     store: ['root', 'locales', 'appLocales', 'defaultLocale', 'defaultLocales', 'iosDevices', 'androidId', 'iosId', 'appleKey', 'playKey', 'allowExternalCredentials', 'iosProject', 'iosScheme', 'hooks', 'versionPackage'],
-    electron: ['root', 'url', 'start', 'assets', 'output', 'builderConfig', 'notaryProfile', 'prepare'],
+    electron: ['root', 'artifactName', 'url', 'start', 'assets', 'output', 'builderConfig', 'notaryProfile', 'prepare'],
     swift: ['root', 'executable', 'plist', 'resources', 'entitlements', 'output', 'identity', 'icon', 'iconOutput'],
     vscode: ['root', 'prepare', 'noDependencies', 'output'], cloudflare: ['targets', 'credentialsFile'], hostinger: ['targets', 'credentialsFile'], browser: ['root', 'directory', 'output', 'prepare'],
-    dev: ['root', 'processes'], wait: ['targets'], env: ['directory', 'module', 'environments', 'autoCreate', 'hints'], prisma: ['root', 'envFile', 'variable'], platformio: ['root', 'coreDir'], buildSettings: ['android', 'ios']
+    dev: ['root', 'processes'], wait: ['targets'], env: ['directory', 'module', 'environments', 'autoCreate', 'hints'], prisma: ['root', 'envFile', 'variable'], platformio: ['root', 'coreDir'], buildSettings: ['android', 'ios'], vendor: ['root', 'lockFile', 'maxBytes', 'maxExtractedBytes', 'files']
   }
   if (data.defaultEnvironment !== undefined) requireValue(typeof data.defaultEnvironment === 'string' && /^[a-zA-Z][\w-]*$/u.test(data.defaultEnvironment), 'defaultEnvironment must be an environment name')
   const keys = (entry: unknown, allowed: string[], label: string) => {
@@ -49,7 +50,8 @@ export function validateConfig(value: unknown): Config {
   if (config.output?.banners !== undefined) requireValue(typeof config.output.banners === 'boolean', 'output.banners must be a boolean')
   keys(config.capacitor?.buildByPlatform, ['android', 'ios'], 'buildByPlatform')
   keys(config.capacitor?.environmentByPlatform, ['android', 'ios'], 'environmentByPlatform')
-  keys(config.capacitor?.live, ['host', 'port', 'https', 'ca', 'timeout'], 'capacitor.live')
+  keys(config.capacitor?.live, ['host', 'port', 'https', 'ca', 'timeout', 'reuseServer'], 'capacitor.live')
+  if (config.capacitor?.live?.reuseServer !== undefined) requireValue(typeof config.capacitor.live.reuseServer === 'boolean', 'capacitor.live.reuseServer must be a boolean')
   keys(config.capacitor?.screenshots, ['output', 'sizes'], 'capacitor.screenshots')
   if (config.capacitor?.androidModules !== undefined) {
     requireValue(Array.isArray(config.capacitor.androidModules) && config.capacitor.androidModules.length > 0, 'capacitor.androidModules must be a non-empty array')
@@ -74,7 +76,7 @@ export function validateConfig(value: unknown): Config {
   validateBuildSettings(config.buildSettings)
   keys(config.store?.iosDevices, ['iphone', 'ipad', 'watch'], 'store.iosDevices')
   if (config.production?.environments) requireValue(Array.isArray(config.production.environments) && config.production.environments.length > 0 && config.production.environments.every(x => typeof x === 'string' && x.length), 'production.environments must be a non-empty string array')
-  const cloudflareFields = ['kind', 'root', 'config', 'directory', 'projectName', 'accountId', 'domains', 'secretsFile', 'secretNames', 'commitDirty', 'branch', 'wranglerEnv', 'prepare', 'zoneId', 'wwwRedirect', 'redirectRef', 'd1Database', 'secretsModule']
+  const cloudflareFields = ['kind', 'root', 'config', 'directory', 'projectName', 'accountId', 'domains', 'secretsFile', 'secretNames', 'secretGroups', 'commitDirty', 'branch', 'wranglerEnv', 'prepare', 'zoneId', 'wwwRedirect', 'redirectRef', 'd1Database', 'd1Seed', 'typesFile', 'secretsModule']
   const hostingerFields = ['domain', 'username', 'directory', 'envFile', 'excludeEnv', 'databaseVariable', 'nodeVersion', 'entryFile', 'buildScript', 'cron']
   for (const [provider, fields] of [[config.cloudflare, cloudflareFields], [config.hostinger, hostingerFields]] as const) {
     if (!provider) continue
@@ -98,6 +100,14 @@ export function validateConfig(value: unknown): Config {
           if (key === 'zoneId') { requireValue(typeof value === 'string' && /^[a-fA-F0-9]{32}$/u.test(value), 'zoneId must be a 32-character hexadecimal zone ID'); continue }
           if (key === 'redirectRef') { requireValue(typeof value === 'string' && /^[A-Za-z0-9_]{1,50}$/u.test(value), 'redirectRef must be letters, digits and underscores'); continue }
           if (key === 'd1Database') { requireValue(typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(value), 'd1Database must be a database name'); continue }
+          if (key === 'secretGroups') {
+            requireValue(value !== null && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length > 0, 'secretGroups must map group names to secret names')
+            for (const [group, names] of Object.entries(value as Record<string, unknown>)) {
+              requireValue(/^[a-z][a-z0-9-]*$/u.test(group), 'A secret group name is lowercase letters, digits and hyphens')
+              requireValue(Array.isArray(names) && names.length > 0 && names.every(x => typeof x === 'string' && /^[A-Z][A-Z0-9_]*$/u.test(x)), 'secretGroups.' + group + ' must be a list of secret names')
+            }
+            continue
+          }
           if (['domains', 'excludeEnv', 'secretNames'].includes(key)) { requireValue(Array.isArray(value) && value.every(x => typeof x === 'string' && x.length), key + ' must be a string array'); continue }
           if (key === 'nodeVersion') { requireValue([22, 24].includes(value as number), 'Hostinger nodeVersion must be 22 or 24'); continue }
           if (key === 'cron') {
@@ -110,6 +120,22 @@ export function validateConfig(value: unknown): Config {
         }
       }
     }
+  }
+  validateVendor(config.vendor)
+  if (config.electron?.artifactName !== undefined) {
+    const name = config.electron.artifactName
+    const template = (value: unknown) => requireValue(typeof value === 'string' && value.length > 0 && !/[\\/\0\r\n]/u.test(value), 'electron.artifactName must be a file name template without slashes')
+    const each = (value: unknown, label: string) => {
+      if (typeof value === 'string') { template(value); return }
+      keys(value, ['arm64', 'x64'], label)
+      requireValue(Object.keys(value as object).length > 0, label + ' needs a template per architecture')
+      Object.values(value as object).forEach(template)
+    }
+    const scoped = typeof name === 'object' && name !== null && ['mac', 'windows', 'linux'].some(platform => platform in name)
+    if (scoped) {
+      keys(name, ['mac', 'windows', 'linux'], 'electron.artifactName')
+      for (const [platform, value] of Object.entries(name)) each(value, 'electron.artifactName.' + platform)
+    } else each(name, 'electron.artifactName')
   }
   keys(config.env?.hints, ['template', 'generate'], 'env.hints')
   if (config.dev) {

@@ -1,5 +1,6 @@
 import { stat } from 'node:fs/promises'
 import { credentials, environmentFile, isUuid, payload, record, remoteJson, rows } from './remote.js'
+import { approve } from './interaction.js'
 import { requireValue } from './runtime.js'
 import type { Context } from './context.js'
 
@@ -30,7 +31,6 @@ export async function hostinger(ctx: Context, action: string, fetcher: typeof fe
     ctx.log(`[rds] Hostinger ${target.domain}: build ${build.uuid} is ${build.state} (application health not checked)`)
     return
   }
-  requireValue(ctx.dryRun || ctx.boolean('yes'), 'Hostinger operations require --yes (deployment replaces website contents)')
   requireValue(target.envFile, 'Configure the complete backend envFile')
   const envFile = target.envFile.replaceAll('{env}', ctx.environment)
   const directory = ctx.path((target.directory ?? '.').replaceAll('{env}', ctx.environment))
@@ -38,6 +38,8 @@ export async function hostinger(ctx: Context, action: string, fetcher: typeof fe
     requireValue((await stat(directory)).isDirectory(), 'Hostinger directory must be a directory')
     requireValue((await stat(ctx.path(`${target.directory ?? '.'}/package.json`.replaceAll('{env}', ctx.environment)))).isFile(), 'Hostinger directory needs package.json')
   }
+  const effect = action === 'setup' ? 'create the database and cron job if missing' : 'replace the website contents and backend variables'
+  await approve(ctx, `Hostinger ${action} on ${target.domain} (${ctx.environment}): ${effect}?`, 'Hostinger operations require --yes (deployment replaces website contents)')
   await ctx.guard()
   ctx.log(`${ctx.dryRun ? '[plan]' : '[rds]'} Hostinger ${action}: ${target.domain}`)
   if (ctx.dryRun) {

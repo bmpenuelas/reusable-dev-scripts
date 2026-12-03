@@ -15,6 +15,18 @@ Start with `npm exec -- rds <module> <command> --help`. The [command registry](.
 | `register-locales` says a group, target or build phase is missing | It only maintains localizations. Add the target, group or Copy Bundle Resources phase in Xcode, or set the target's `directory`, then rerun. Nothing was written. |
 | `app-links generate` refuses to overwrite a file | The file declares something rds does not manage, or is not valid JSON. Keep maintaining it yourself, or move the extra declarations out deliberately. |
 | `android inspect` cannot run `aapt2` | Install Android SDK build-tools and set `ANDROID_HOME`/`ANDROID_SDK_ROOT` or `android.sdkRoot`, or put `aapt2` on PATH. |
+| A script stops at a tool's question | Add `--non-interactive` or set `RDS_NON_INTERACTIVE=1`; see [non-interactive runs](commands.md#non-interactive-and-interactive-runs). |
+| `cloudflare types --check` reports out-of-date types after adopting rds | Wrangler writes different types per `--env`. Run `types` without `--env` (the default) unless the file was generated for one environment, then regenerate once with the same arguments. |
+| `vscode publish` failed and the version is back to what it was | That is the rollback of `--bump`: nothing had been published. Fix the cause and run it again. If the Marketplace had already accepted the version, the bump stays and the message says to publish Open VSX without `--bump`. |
+| `vendor install` says the unpacked files differ from the lock | The `extract` settings (`strip`, `include`, `exclude`) changed since the lock was made, or the archive layout changed. Run `rds vendor update` and review the diff. |
+| `vendor update` cannot look up the latest release | GitHub rate-limits unauthenticated requests: set `GITHUB_TOKEN`, or name a `tag` in the entry to skip the lookup. |
+| `vendor check` fails after a fresh clone | Files that are not committed are missing: run `rds vendor install`. After an intended upstream change run `rds vendor update` and review the diff. |
+| `vendor install` says the content differs from the lock | The remote file changed since it was pinned and nothing was written. Inspect the new file, then run `rds vendor update` if you accept it. |
+| `cloudflare migrate-d1 needs --yes` | Nobody can answer Wrangler's confirmation. Pass `--yes` once you have decided that this database may be migrated; protected environments also need `--allow-production`. |
+| `could not confirm that the Worker exists` | Run `wrangler secret list` with the same `--config`/`--env` to see the cause (missing Worker, sign-in, account or network). Deploy the Worker first, or pass `--yes` to let Wrangler create it. |
+| `vsce would ask about …` | Add the `repository` field or license file, or replace the `*` activation event, or pass `--yes` to accept the warnings. |
+| An unattended Cloudflare command fails to sign in | Do not rely on a browser login without a person: sign in beforehand or provide `CLOUDFLARE_API_TOKEN`. |
+| `A question cannot be asked without a terminal` | `--interactive` needs a terminal. Pass the confirmation flag instead. |
 | Production action is blocked | Confirm the destination/environment and operator approval, then use `--allow-production`. Retain configured verification hooks; do not delete a stronger gate just to make the command succeed. |
 | More than one Android device or iOS simulator is available | Select an authorized/booted target with `--device`. For physical Android installation, `--physical` filters emulators. |
 | Android install has a signature mismatch | Decide whether local data must be preserved. `--replace` explicitly uninstalls and clears data; it is not an automatic fallback. |

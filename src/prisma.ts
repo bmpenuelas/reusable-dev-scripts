@@ -27,7 +27,7 @@ export async function prisma(ctx: Context, action: string) {
 async function confirmHost(ctx: Context, host: string) {
   const given = ctx.string('confirm-host')
   if (given) { requireValue(given === host, `--confirm-host does not match the database host ${host}`); return }
-  requireValue(process.stdin.isTTY, `Confirm by passing --confirm-host ${host} when there is no terminal`)
+  requireValue(ctx.interaction !== 'never' && process.stdin.isTTY, `Confirm by passing --confirm-host ${host} when there is no terminal or with --non-interactive`)
   const terminal = createInterface({ input: process.stdin, output: process.stdout })
   const answer = await terminal.question(`Apply migrations to the ${ctx.environment} database at ${host}? Type the host to confirm: `)
   terminal.close()

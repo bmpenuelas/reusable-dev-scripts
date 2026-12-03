@@ -54,7 +54,7 @@ Database creation requires a server-local `mysql://` or `mariadb://` URL using `
 
 ## Safety and verification
 
-All setup/deploy operations need an environment: an explicit `--env`, or the top-level `defaultEnvironment` of a single-environment project. Resource creation and Hostinger replacement require `--yes`; protected environments additionally require `--allow-production` and execute the project's production verification hooks first. Dry-runs perform no HTTP requests, read no credential files, invoke no upload tools, and do not execute prepare hooks. They describe the selected domain/action, not secret values or request bodies. They are plans, not validation of remote credentials or resources.
+All setup/deploy operations need an environment: an explicit `--env`, or the top-level `defaultEnvironment` of a single-environment project. Resource creation and Hostinger replacement require `--yes` (or an answer under [`--interactive`](commands.md#non-interactive-and-interactive-runs), which also lets a hosting reset take typed names); protected environments additionally require `--allow-production` and execute the project's production verification hooks first. Dry-runs perform no HTTP requests, read no credential files, invoke no upload tools, and do not execute prepare hooks. They describe the selected domain/action, not secret values or request bodies. They are plans, not validation of remote credentials or resources.
 
 Provider requests enforce HTTPS origins, reject redirects, use bounded timeouts, and report sanitized HTTP failures without printing response bodies or fetch errors. The API origins are fixed in the implementation. Credentials stay out of command arguments and backend environment payloads. Setup and uploads are separate, so partial failures are visible; no cross-provider rollback is attempted. Setup can safely be repeated; deployment restarts/replaces the selected application and must be deliberately invoked.
 
@@ -76,6 +76,8 @@ rds cloudflare d1-status --target worker --env staging
 rds cloudflare status --target web --env production
 rds hostinger status --target api --env staging
 ```
+
+Local D1 migration and seeding, `wrangler types` and a bundle-only build (`migrate-d1 --local`, `seed-d1`, `types`, `check-worker`) and `backup-d1` need no approval and are described under [local D1, types and bundle checks](commands.md#local-d1-types-and-bundle-checks).
 
 For Workers and D1, RDS reads the effective file and environment with the consumer-local Wrangler's `unstable_readConfig` export. Generate the configured Wrangler file separately if needed. These commands require `CLOUDFLARE_API_TOKEN` and an explicit account ID: Wrangler `account_id` takes precedence for Workers and D1, then RDS target `accountId`, then `CLOUDFLARE_ACCOUNT_ID`. Use the narrow permissions for the selected operation: Workers Scripts Read/Write, Pages Read/Write, or D1 Read for the read-only migration queries. Status does not execute preparation or production hooks. A Pages production status uses Cloudflare's canonical deployment, not the latest build; preview lookup is bounded to ten pages of deployment history. Hostinger status uses the exact domain and username and only needs `HOSTINGER_API_TOKEN`, not the backend env file.
 

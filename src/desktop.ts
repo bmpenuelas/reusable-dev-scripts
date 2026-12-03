@@ -59,11 +59,20 @@ export async function electron(ctx: Context, action: string) {
   await ctx.hooks(config.prepare, root)
   if (config.assets) await electronAssets(ctx)
   const output = await ownedDirectory(ctx, relative(ctx.root, inside(root, config.output ?? 'release/desktop')), ctx.boolean('clean'))
-  const args = [platform === 'windows' ? '--win' : `--${platform}`]
-  if (format) args.push(format)
-  args.push(...(arch === 'all' ? ['--arm64', '--x64'] : [`--${arch}`]), '--publish', 'never', `--config.directories.output=${output}`)
-  if (config.builderConfig) args.push('--config', inside(root, config.builderConfig))
-  await ctx.run('electron-builder', args, { cwd: root, ...(ctx.boolean('unsigned') ? { env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' } } : {}), label: 'Build Electron distribution' })
+  // A map keyed by platform scopes the names; otherwise they apply to every platform.
+  const all = config.artifactName
+  const names = typeof all === 'object' && ['mac', 'windows', 'linux'].some(key => key in all) ? (all as Record<string, unknown>)[platform] as string | { arm64?: string; x64?: string } | undefined : all as string | { arm64?: string; x64?: string } | undefined
+  const perArch = typeof names === 'object'
+  // A name per architecture needs one electron-builder run each; otherwise --arch all is a single run for both.
+  for (const each of arch === 'all' ? (perArch ? ['arm64', 'x64'] : ['all']) : [arch]) {
+    const args = [platform === 'windows' ? '--win' : `--${platform}`]
+    if (format) args.push(format)
+    args.push(...(each === 'all' ? ['--arm64', '--x64'] : [`--${each}`]), '--publish', 'never', `--config.directories.output=${output}`)
+    const name = typeof names === 'string' ? names : perArch ? names![each as 'arm64' | 'x64'] : undefined
+    if (name) args.push(`--config.artifactName=${name}`)
+    if (config.builderConfig) args.push('--config', inside(root, config.builderConfig))
+    await ctx.run('electron-builder', args, { cwd: root, ...(ctx.boolean('unsigned') ? { env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' } } : {}), label: perArch && each !== 'all' ? `Build Electron distribution (${each})` : 'Build Electron distribution' })
+  }
 }
 /** A path inside the module root. Only the last segment may contain `*`, and it must then match exactly one entry (dry-run keeps the pattern). */
 async function artifactPath(ctx: Context, root: string, value: string, option: string): Promise<string> {
