@@ -38,6 +38,10 @@
 | `platformio` | Runs whatever PlatformIO subcommand you pass after `--` (builds, uploads, erase, `pkg exec` tools) with your permissions and the real device attached; rds does not restrict or guard it, so flashing policy belongs in the calling script |
 | `exec` and project hooks | Run exactly the requested tool/argv; they are not restricted to the other modules' effects |
 
+## Expo and EAS
+
+`expo export`, `prebuild`, `build`, `submit`, `update`, `versions` and release `run`s pass the production gate for a protected environment; `expo start` is refused there, and `expo export --check` writes only a scratch folder that it deletes. EAS Build uploads the project to Expo's servers and EAS Submit/Update publish to stores and installed apps: they are remote effects, so they need the same approval as any other release step. rds never reads, stores or logs EAS credentials (`eas login`, `EXPO_TOKEN`).
+
 ## Protected environments
 
 Environment-bound commands (`cloudflare`, `hostinger`, `hosting`, `env`, `prisma`) require `--env` or the project's `defaultEnvironment`. The only exception is a project that configures no environments at all (no `production` section, no `env` module, no per-environment target overrides): `cloudflare` and `hostinger` then use the neutral, unprotected environment `default`, and `prisma`, `env` and hosting reset still refuse to guess. A default named `production` (or listed in `production.environments`) is protected like an explicit one.

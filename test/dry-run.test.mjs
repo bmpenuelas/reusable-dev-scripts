@@ -15,6 +15,7 @@ async function snapshot(root) {
 test('every public command can plan without writes, subprocesses or credential values', async () => {
   const config = {
     version: 1, vue: { typecheck: 'noEmit' },
+    expo: { platforms: ['android', 'web'], environment: { APP_ENV: '{env}' }, assets: { source: 'icon.png', outputs: [{ path: 'expo/icon.png', width: 16 }] } },
     capacitor: { platforms: ['android'], assets: { source: 'icon.png' }, locales: { defaultLocale: 'en', locales: { en: { title: 'Example' } }, targets: [{ format: 'android', directory: 'android/app/src/main/res' }] }, localeRegistration: { android: {}, ios: { targets: [{ name: 'App', files: ['InfoPlist.strings'] }] } } },
     vendor: { files: [{ path: 'vendor/never-downloaded.js', url: 'https://example.test/never-downloaded.js' }] },
     appLinks: { directory: 'web/public', apple: [{ teamId: 'ABCDE12345', bundleId: 'app.fixture', paths: ['/open/*'] }] },
@@ -52,6 +53,10 @@ test('every public command can plan without writes, subprocesses or credential v
     if (command === 'electron check-signing-identity') args.push('--identity', 'Example Company (TEAMID1234)')
     if (command === 'esp32 check-size') args.push('--artifact', 'never-built.bin', '--partitions', 'never-read.csv')
     if (command === 'platformio') args.push('--', 'run', '-e', 'NEVER_EXECUTE_OR_LOG_SECRET')
+    if (['expo run', 'expo build', 'expo submit'].includes(command)) args.push('--platform', 'android')
+    if (command === 'expo run') args.push('--device', 'Fixture_Device')
+    if (command === 'expo submit') args.push('--latest')
+    if (command === 'expo update') args.push('--message', 'Fixture update')
     if (command.startsWith('wait ')) args.push('--target', command === 'wait http' ? 'api' : 'database')
     const logs = []
     await main(args, () => { throw new Error(`Unexpected process execution for ${command}`) }, line => logs.push(line))

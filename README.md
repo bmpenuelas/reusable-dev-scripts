@@ -10,7 +10,7 @@ A collection of development and release automations that brings repeatable workf
 
 The [bundled skill](skills/reusable-dev-scripts/SKILL.md) ships in the npm package. Installation is explicit—no postinstall hook changes your agent configuration. For an agent that uses another project-local skills directory, select it with `--output`, as described in [skill installation](#install-the-agent-skill).
 
-- 🧩 **Automations for each framework and platform.** Vue, Capacitor, Android, mobile stores, VS Code extensions, Electron, Swift, Cloudflare, and browser extensions have their own commands. Shared local-development mechanics (concurrent dev processes, service readiness, per-environment files, Prisma migrations) are one command family each.
+- 🧩 **Automations for each framework and platform.** Vue, Expo (React Native), Capacitor, Android, mobile stores, VS Code extensions, Electron, Swift, Cloudflare, and browser extensions have their own commands. Shared local-development mechanics (concurrent dev processes, service readiness, per-environment files, Prisma migrations) are one command family each.
 - 📱 **From web build to native artifact.** Synchronize native projects, manage versions, generate resources, capture screenshots, and build Android packages.
 - 📦 **Predictable release mechanics.** Validate store metadata, share Fastlane lanes, and publish the same VSIX to multiple registries.
 - 🛡️ **Explicit side effects.** Preview with dry-run, authorize protected environments, and keep credentials and application policy in your project.
@@ -49,7 +49,7 @@ export default defineConfig({
 
 The example above assumes an existing Vue/Capacitor app and native projects. Replace example identifiers and paths; `rds` does not create the application. For a web-only project, configure just `vue`.
 
-Start from the [configuration examples](examples/): [Capacitor](examples/capacitor.config.mjs), [workspaces](examples/workspace.config.mjs), [stores](examples/store.config.mjs), [store media](examples/media.config.mjs), [VS Code](examples/vscode.config.mjs), [Electron](examples/electron.config.mjs), [Swift](examples/swift.config.mjs), [services](examples/services.config.mjs), or [hosting](examples/hosting.config.mjs).
+Start from the [configuration examples](examples/): [Capacitor](examples/capacitor.config.mjs), [Expo](examples/expo.config.mjs), [workspaces](examples/workspace.config.mjs), [stores](examples/store.config.mjs), [store media](examples/media.config.mjs), [VS Code](examples/vscode.config.mjs), [Electron](examples/electron.config.mjs), [Swift](examples/swift.config.mjs), [services](examples/services.config.mjs), or [hosting](examples/hosting.config.mjs).
 
 Config is discovered upward from the working directory, so workspace commands can use a root config. A JSON alternative, `reusable-dev-scripts.config.json`, is also supported. `--cwd` and `--config` make working-directory/config selection explicit.
 
@@ -170,6 +170,7 @@ Each command below starts with `rds`. Configure only the modules you use.
 | Runtime | `exec -- <command> [args]` |
 | Agent skill | `skill install` |
 | Vue/Vite | `vue build` |
+| Expo (React Native) | `expo start`, `export` (also `--check`), `prebuild`, `run`, `build` (local or EAS), `submit`, `update`, `versions`, `assets`, `check` |
 | Capacitor | `capacitor sync`, `copy`, `open`, `run`, `live`, `versions`, `prepare`, `assets`, `locales`, `check-locales`, `register-locales`, `screenshots` |
 | Android | `android build` (with `--kind <name>` for project-defined build settings), `install`, `inspect`, `start-adb` |
 | Store media | `media list`, `scaffold`, `view`, `capture`, `render`, `check`, `sheet` |
@@ -206,6 +207,7 @@ The application owns its tool versions. Install only what its selected module ne
 | Workflow | Application dependencies / external prerequisites |
 | --- | --- |
 | Vue build | `vite`, `vue-tsc`, a configured Vue/TypeScript project |
+| Expo | `expo` in the project; `eas-cli` for EAS builds, submissions and updates; the Android SDK for local Android builds; macOS for iOS builds |
 | Capacitor | `@capacitor/cli`, native projects, the applicable platform SDK |
 | Native asset generation | `@capacitor/assets` and source artwork |
 | Android | Gradle wrapper, compatible JDK, Android SDK; ADB for device operations |

@@ -85,6 +85,28 @@ Only `SKILL.md` is written. Identical content is a no-op; differing content is r
 
 Literal arguments after `--` are passed to Vite, never to the typechecker or a shell. A forwarded `--mode` replaces the default; do not also specify the rds `--mode` option. Typechecking completes successfully before bundling begins.
 
+## Expo
+
+`expo.root` selects the Expo app (the folder with `app.json` or `app.config.*`); `expo.platforms` lists the platforms it ships to (default android, ios and web). `--platform` takes one of them, a comma-separated list, or `all`. Expo CLI and EAS CLI are resolved from the project's own `node_modules` (`expo`, `eas-cli`); nothing is installed globally.
+
+The environment reaches the app through variables, not through a mode: `expo.environment` (and `environmentByPlatform`) are set for every Expo and EAS run, with `{env}`, `{platform}` and `{root}` expanded, so `app.config.*` can pick the bundle identifier, name, API URL and icons of that environment. A per-platform mapping needs one `--platform`. `expo.prepare` and `prepareByEnv` hooks run before exports, prebuilds, runs, builds, submissions and updates, not before `start`.
+
+| Command | Behavior |
+| --- | --- |
+| `expo start [--platform] [--host lan\|tunnel\|localhost] [--port] [--dev-client] [--clear]` | Metro dev server (`expo.start` holds defaults). Refused for a protected environment. |
+| `expo export [--platform] [--output] [--configuration debug\|release] [--source-maps] [--clear]` | Static web site and/or native bundles into `expo.export.output` (default `dist`), then `expo.export.afterExport` hooks with `{output}` set to the absolute output folder. Runs the production gate for a protected environment. |
+| `expo export --check [--platform]` | Bundles every selected platform into `<root>/.expo/rds-export-check` and deletes it: proves the app resolves and compiles without a device. No gate, no output. |
+| `expo prebuild [--platform] [--clean]` | Generates `ios/` and `android/` (managed workflow, the default). CocoaPods are installed only on macOS (`--no-install` elsewhere). Refused when `expo.workflow` is `bare`, whose native projects are committed. |
+| `expo run --platform android\|ios [--device <name>] [--configuration debug\|release] [--clean]` | `expo run:<platform>`: build, install and launch with the local toolchain. Expo matches `--device` against device names (an AVD or simulator name). `--device` is required with `--non-interactive`; release runs pass the production gate. |
+| `expo build --platform android\|ios [--provider local\|eas]` | Release build. `local` (default, or `expo.build.provider`): prebuild for the managed workflow, then the [Android](#android) Gradle build in `<root>/android` with `--format`, `--configuration`, `--kind`, `--clean` and `--reveal`, and with the app variant variables so Gradle evaluates the same config. Local iOS release builds are refused with a pointer to `expo prebuild` + `store upload-build`, which own Xcode signing. `eas`: `eas build` with the environment's profile (`expo.eas.buildProfiles[env]`, else the environment name, or `--profile`), `--local` to build on this machine, `--output` for the artifact. |
+| `expo submit --platform android\|ios (--artifact <file> \| --latest) [--profile]` | EAS Submit with `expo.eas.submitProfiles[env]` (default the environment name). |
+| `expo update --message <text> [--platform] [--channel]` | EAS Update (over-the-air JavaScript update) to `expo.eas.channels[env]` (default the environment name). |
+| `expo versions [--check] [--bump patch\|minor\|major] [--platform ios --bump-build]` | Copies the package version (`expo.packageJson`, default `<root>/package.json`) into `<root>/app.json`: `expo.version`, `ios.buildNumber` and `android.versionCode`, using the same derived build number as `capacitor versions` (`major*1000000 + minor*1000 + patch`). The iOS build number never decreases. `app.config.*` receives these as its `config` argument. Projects that let EAS own build numbers (`appVersionSource: remote`) can skip this command. |
+| `expo assets [--check]` | Resizes `expo.assets.outputs` from one master and writes `copies`, like `capacitor assets`. |
+| `expo check` | Read-only: `expo install --check`, evaluates the public app config, and runs `expo-doctor` if the project has it installed. |
+
+EAS commands pass `--non-interactive` in unattended runs; Expo commands get `CI=true`. Sign-in for EAS is the CLI's own (`eas login` or an `EXPO_TOKEN` in the environment); rds never reads or stores it. To publish the web export, point a Cloudflare Pages target's `directory` at the export folder and run `cloudflare deploy-pages` after `expo export --platform web`.
+
 ## Capacitor
 
 `capacitor.root` selects the native frontend. Set `platforms: ['android', 'ios']` explicitly, or let rds detect native project directories.

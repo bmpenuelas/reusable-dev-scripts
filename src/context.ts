@@ -89,7 +89,7 @@ export class Context {
     this.requireProductionFlag()
     await this.hooks(this.config.production?.verify, this.root, platform)
   }
-  moduleRoot(key: 'vue' | 'capacitor' | 'android' | 'store' | 'electron' | 'swift' | 'vscode' | 'browser' | 'dev' | 'prisma' | 'platformio' | 'media' | 'vendor'): string {
+  moduleRoot(key: 'vue' | 'expo' | 'capacitor' | 'android' | 'store' | 'electron' | 'swift' | 'vscode' | 'browser' | 'dev' | 'prisma' | 'platformio' | 'media' | 'vendor'): string {
     return this.path(this.config[key]?.root ?? '.')
   }
 }

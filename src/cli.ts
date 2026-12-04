@@ -4,6 +4,7 @@ import { Context } from './context.js'
 import { loadConfig } from './config.js'
 import { requireValue } from './runtime.js'
 import { vueBuild } from './vue.js'
+import { expoCommand } from './expo.js'
 import { capacitorSync, capacitorOpen, capacitorPrepare, capacitorLive, capacitorRun } from './capacitor.js'
 import { versions } from './versions.js'
 import { capacitorAssets, locales } from './images.js'
@@ -34,14 +35,24 @@ type OptionKind = 'boolean' | 'string'
 const globalOptions: Record<string, OptionKind> = { cwd: 'string', config: 'string', env: 'string', 'dry-run': 'boolean', 'allow-production': 'boolean', banner: 'boolean', 'no-banner': 'boolean', interactive: 'boolean', 'non-interactive': 'boolean', help: 'boolean' }
 const options: Record<string, OptionKind> = Object.fromEntries([
   ...['version-id', 'deployment-id', 'build-id'].map(key => [key, 'string'] as const),
-  ...['platform', 'mode', 'bump', 'host', 'port', 'configuration', 'format', 'device', 'artifact', 'action', 'output', 'input', 'name', 'scope', 'version-code', 'text', 'only', 'track', 'status', 'groups', 'registry', 'arch', 'profile', 'target', 'branch', 'timeout', 'with', 'confirm-host', 'confirm-project', 'secrets-file', 'group', 'assets', 'locales', 'scenes', 'hostinger-target', 'pages-target', 'staple', 'kind', 'identity', 'partitions', 'slot', 'min-free-bytes'].map(key => [key, 'string'] as const),
-  ...['open', 'skip-build', 'skip-typecheck', 'check', 'bump-build', 'https', 'skip-sync', 'clean', 'reveal', 'physical', 'replace', 'force', 'guided', 'strict', 'all-locales', 'include-changelogs', 'testflight-only', 'no-dependencies', 'unsigned', 'preflight', 'yes', 'resume', 'keep-pages', 'local', 'reuse-server'].map(key => [key, 'boolean'] as const),
+  ...['platform', 'mode', 'bump', 'host', 'port', 'configuration', 'format', 'device', 'artifact', 'action', 'output', 'input', 'name', 'scope', 'version-code', 'text', 'only', 'track', 'status', 'groups', 'registry', 'arch', 'profile', 'target', 'branch', 'timeout', 'with', 'confirm-host', 'confirm-project', 'secrets-file', 'group', 'assets', 'locales', 'scenes', 'hostinger-target', 'pages-target', 'staple', 'kind', 'identity', 'partitions', 'slot', 'min-free-bytes', 'provider', 'channel', 'message'].map(key => [key, 'string'] as const),
+  ...['open', 'skip-build', 'skip-typecheck', 'check', 'bump-build', 'https', 'skip-sync', 'clean', 'reveal', 'physical', 'replace', 'force', 'guided', 'strict', 'all-locales', 'include-changelogs', 'testflight-only', 'no-dependencies', 'unsigned', 'preflight', 'yes', 'resume', 'keep-pages', 'local', 'reuse-server', 'dev-client', 'clear', 'latest', 'source-maps'].map(key => [key, 'boolean'] as const),
   ...Object.entries(globalOptions)
 ])
 export const commands: Record<string, string[]> = {
   exec: [], platformio: [],
   'skill install': ['output'],
   'vue build': ['mode', 'skip-typecheck'],
+  'expo start': ['platform', 'host', 'port', 'dev-client', 'clear'],
+  'expo export': ['platform', 'output', 'check', 'configuration', 'source-maps', 'clear'],
+  'expo prebuild': ['platform', 'clean'],
+  'expo run': ['platform', 'device', 'configuration', 'clean'],
+  'expo build': ['platform', 'provider', 'profile', 'local', 'output', 'format', 'configuration', 'kind', 'clean', 'reveal'],
+  'expo submit': ['platform', 'profile', 'artifact', 'latest'],
+  'expo update': ['platform', 'channel', 'message'],
+  'expo versions': ['platform', 'check', 'bump', 'bump-build'],
+  'expo assets': ['check'],
+  'expo check': [],
   'capacitor sync': ['platform', 'open', 'skip-build', 'mode', 'skip-typecheck'],
   'capacitor copy': ['platform', 'open', 'skip-build', 'mode', 'skip-typecheck'],
   'capacitor open': ['platform'],
@@ -91,6 +102,16 @@ export const commands: Record<string, string[]> = {
 const passthroughCommands = ['exec', 'platformio', 'vue build', 'android build', 'store run']
 /** Commands whose help is one explanatory sentence after the option list. */
 const describedHelp: Record<string, string> = {
+  'expo start': 'Start the Metro dev server for the selected environment (never a protected one). --platform opens one platform, --dev-client targets a development build instead of Expo Go, --host lan|tunnel|localhost.',
+  'expo export': 'Export the static web site and/or native bundles to expo.export.output (default dist), then run expo.export.afterExport. --platform android,ios,web or all. --check bundles into a scratch folder and deletes it: a compile check that needs no device and changes no output.',
+  'expo prebuild': 'Generate ios/ and android/ from the app config (managed workflow only). CocoaPods are installed only on macOS. --clean regenerates from scratch.',
+  'expo run': 'Build, install and launch the app on one device or simulator with the local toolchain. --device <name> is required with --non-interactive; --configuration release builds the release variant.',
+  'expo build': 'Release build for one --platform. --provider local (default, or expo.build.provider): prebuild, then the Gradle build in <root>/android with the android build options; local iOS builds go through rds store. --provider eas: EAS Build with the environment\'s profile (expo.eas.buildProfiles or the environment name), --local builds on this machine.',
+  'expo submit': 'Upload a build to the store with EAS Submit: --artifact <file> or --latest, using expo.eas.submitProfiles (default the environment name).',
+  'expo update': 'Publish an over-the-air update with EAS Update to the environment\'s channel (expo.eas.channels or --channel). Requires --message.',
+  'expo versions': 'Copy the package version and its derived build number into app.json (expo.version, ios.buildNumber, android.versionCode). --check verifies, --bump raises the package version first, --bump-build --platform ios raises only the iOS build.',
+  'expo assets': 'Resize expo.assets outputs from one master image and write the explicit copies. --check verifies they are current.',
+  'expo check': 'Read-only health checks: expo install --check, evaluate the app config, and expo-doctor when the project has it installed.',
   'capacitor run': 'Build, sync and run the app on one device: --device <id>, or --physical for the only connected physical Android device. Capacitor never asks which device with --non-interactive.',
   'capacitor check-locales': 'Read-only: verify that Android and Xcode declare every configured locale. Needs capacitor.localeRegistration. CFBundleLocalizations must match the iOS locales, or the bundleLocalizations of that Xcode target.',
   'capacitor register-locales': 'Update the Android locale list and manifest, Xcode localizations and CFBundleLocalizations (from the bundleLocalizations of a target that sets it). Writes nothing unless the result passes check-locales.',
@@ -168,6 +189,7 @@ export async function main(argv: string[], runner?: Runner, log: (message: strin
   switch (family) {
     case 'exec': requireValue(forwarded.length, 'Use rds exec -- <command> [arguments]'); await ctx.run(forwarded[0]!, forwarded.slice(1), { cwd, label: 'Requested command' }); break
     case 'vue': await vueBuild(ctx, undefined, undefined, undefined, forwarded); break
+    case 'expo': await expoCommand(ctx, action!); break
     case 'capacitor':
       if (action === 'sync' || action === 'copy') await capacitorSync(ctx, action)
       else if (action === 'open') await capacitorOpen(ctx)

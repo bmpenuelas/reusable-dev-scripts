@@ -2,6 +2,12 @@
 
 Behavior that consumers can notice. Pin an exact version and read the relevant entry before upgrading.
 
+## Unreleased
+
+- Added the `expo` section and commands for Expo (React Native) apps: `expo start`, `expo export` (web site and native bundles; `--check` bundles into a scratch folder and deletes it), `expo prebuild`, `expo run`, `expo build` (`--provider local`: prebuild and the Android Gradle build; `--provider eas`: EAS Build with a profile per environment, `--local` supported), `expo submit` and `expo update` (EAS Submit and EAS Update with profiles and channels per environment), `expo versions` (package version and derived build numbers into app.json), `expo assets` and `expo check`. App variants are selected through `expo.environment` variables. The web export deploys with the existing `cloudflare deploy-pages`.
+- `android build` and `android install` fall back to `<expo.root>/android` when neither `android.root` nor `capacitor.root` is set. **Behavior change:** none for projects that configure either.
+- Not tested: real Expo, EAS, Gradle or Xcode runs through rds (the tests use a fake runner and synthetic projects), any EAS account, and macOS. `expo export --check` and `expo check` were tried by hand against a pnpm-workspace Expo SDK 58 app on Windows.
+
 ## 0.13.1
 
 - Added `bunny update --env <name>`: a routine update of a running Bunny route, ordered by the project's own steps from `bunny.update.<env>`. It reads the route first (the `inspect` step prints one JSON line with `state`, `settings` and `rules`), refuses a parked or unprovisioned route and active rule drift before anything is written, runs `publish`, runs `connect` only when settings drifted, and then runs `verify`. Protected environments need `--allow-production`. **Behavior change:** none for existing commands. Not tested against a live Bunny account; the tests use a fake runner and synthetic steps.

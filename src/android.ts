@@ -13,7 +13,7 @@ export function androidEnvironment(ctx: Context): NodeJS.ProcessEnv {
   const sdk = config?.sdkRoot ?? process.env.ANDROID_SDK_ROOT ?? process.env.ANDROID_HOME
   return { ...process.env, ...(home ? { JAVA_HOME: home } : {}), ...(sdk ? { ANDROID_HOME: sdk, ANDROID_SDK_ROOT: sdk } : {}), PATH: [home && join(home, 'bin'), sdk && join(sdk, 'platform-tools'), process.env.PATH ?? process.env.Path].filter(Boolean).join(delimiter) }
 }
-export function androidRoot(ctx: Context): string { return ctx.path(ctx.config.android?.root ?? join(ctx.config.capacitor?.root ?? '.', 'android')) }
+export function androidRoot(ctx: Context): string { return ctx.path(ctx.config.android?.root ?? join(ctx.config.capacitor?.root ?? ctx.config.expo?.root ?? '.', 'android')) }
 export function artifacts(ctx: Context, configuration: string, format: string) {
   const root = androidRoot(ctx), module = ctx.config.android?.module ?? 'app'
   requireValue(/^[\w-]+$/u.test(module), 'Invalid Android module name')
@@ -25,7 +25,8 @@ export function androidMapping(ctx: Context): string {
   requireValue(/^[\w-]+$/u.test(module), 'Invalid Android module name')
   return inside(androidRoot(ctx), ctx.config.android?.mapping ?? `${module}/build/outputs/mapping/release/mapping.txt`)
 }
-export async function androidBuild(ctx: Context, tasks: string[] = [], debug = false) {
+/** `env` adds variables for the Gradle run (an Expo app variant, for example). */
+export async function androidBuild(ctx: Context, tasks: string[] = [], debug = false, env: NodeJS.ProcessEnv = {}) {
   await ctx.guard(androidRoot(ctx), 'android')
   const configuration = debug ? 'debug' : ctx.choice('configuration', ['debug', 'release'], 'release')
   const format = debug ? 'apk' : ctx.choice('format', ['apk', 'aab'], 'aab')
@@ -40,7 +41,7 @@ export async function androidBuild(ctx: Context, tasks: string[] = [], debug = f
   const properties = resolveBuildSettings(ctx.config, 'android', [configuration, ...(kind ? [kind] : [])]).map(entry => `-P${entry}`)
   if (properties.length) ctx.log(`${ctx.dryRun ? '[plan]' : '[rds]'} Gradle properties: ${properties.join(' ')}`)
   const args = [...(ctx.boolean('clean') ? ['clean'] : []), ...properties, ...(tasks.length ? tasks : [`:${module}:${format === 'apk' ? 'assemble' : 'bundle'}${suffix}`])]
-  await ctx.run(process.platform === 'win32' ? join(root, 'gradlew.bat') : './gradlew', args, { cwd: root, env: androidEnvironment(ctx), label: 'Android Gradle build' })
+  await ctx.run(process.platform === 'win32' ? join(root, 'gradlew.bat') : './gradlew', args, { cwd: root, env: { ...androidEnvironment(ctx), ...env }, label: 'Android Gradle build' })
   const artifact = artifacts(ctx, configuration, format)
   if (!tasks.length) {
     requireValue(ctx.dryRun || existsSync(artifact), 'Gradle completed without producing the configured artifact')

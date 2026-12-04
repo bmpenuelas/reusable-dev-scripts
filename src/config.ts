@@ -15,7 +15,7 @@ export function validateConfig(value: unknown): Config {
   requireValue(value && typeof value === 'object' && !Array.isArray(value), 'Configuration must be an object')
   const data = value as Record<string, unknown>
   requireValue(data.version === 1, 'Configuration version must be 1')
-  const allowed = ['version', 'output', 'production', 'vue', 'capacitor', 'android', 'store', 'electron', 'swift', 'vscode', 'cloudflare', 'browser', 'dev', 'wait', 'env', 'prisma', 'bunny', 'platformio', 'buildSettings', 'media', 'hostinger', 'defaultEnvironment', 'appLinks', 'vendor']
+  const allowed = ['version', 'output', 'production', 'vue', 'expo', 'capacitor', 'android', 'store', 'electron', 'swift', 'vscode', 'cloudflare', 'browser', 'dev', 'wait', 'env', 'prisma', 'bunny', 'platformio', 'buildSettings', 'media', 'hostinger', 'defaultEnvironment', 'appLinks', 'vendor']
   for (const [key, section] of Object.entries(data)) {
     requireValue(allowed.includes(key), `Unknown configuration section: ${key}`)
     if (key !== 'version' && key !== 'defaultEnvironment') requireValue(section && typeof section === 'object' && !Array.isArray(section), `Invalid ${key} configuration`)
@@ -23,6 +23,7 @@ export function validateConfig(value: unknown): Config {
   const fields: Record<string, string[]> = {
     output: ['banners'],
     production: ['environments', 'verify'], vue: ['root', 'typecheck', 'modes'],
+    expo: ['root', 'platforms', 'environment', 'environmentByPlatform', 'prepare', 'prepareByEnv', 'workflow', 'packageJson', 'start', 'export', 'build', 'eas', 'assets'],
     capacitor: ['root', 'packageJson', 'platforms', 'androidProject', 'iosProject', 'assets', 'locales', 'live', 'screenshots', 'prepare', 'prepareByEnv', 'build', 'buildByPlatform', 'environment', 'environmentByPlatform', 'afterBuild', 'afterSync', 'verify', 'androidModules', 'localeRegistration'],
     android: ['root', 'appId', 'module', 'apk', 'aab', 'mapping', 'javaHome', 'sdkRoot'],
     store: ['root', 'locales', 'appLocales', 'defaultLocale', 'defaultLocales', 'iosDevices', 'androidId', 'iosId', 'appleKey', 'playKey', 'allowExternalCredentials', 'iosProject', 'iosScheme', 'hooks', 'versionPackage'],
@@ -48,6 +49,7 @@ export function validateConfig(value: unknown): Config {
     if (value !== undefined) requireValue(typeof value === 'string' && value.length > 0 && !value.includes('\0'), `store.${name} must be a non-empty filename`)
   }
   if (config.output?.banners !== undefined) requireValue(typeof config.output.banners === 'boolean', 'output.banners must be a boolean')
+  validateExpo(config.expo, keys, hookList)
   keys(config.capacitor?.buildByPlatform, ['android', 'ios'], 'buildByPlatform')
   keys(config.capacitor?.environmentByPlatform, ['android', 'ios'], 'environmentByPlatform')
   keys(config.capacitor?.live, ['host', 'port', 'https', 'ca', 'timeout', 'reuseServer'], 'capacitor.live')
@@ -64,7 +66,7 @@ export function validateConfig(value: unknown): Config {
   keys(config.store?.hooks, ['beforeUpload', 'afterBuildUpload'], 'store.hooks')
   if (config.appLinks !== undefined) validateAppLinks(config.appLinks)
   if (config.capacitor?.localeRegistration !== undefined) validateLocaleRegistration(config.capacitor.localeRegistration)
-  for (const assets of [config.capacitor?.assets, config.electron?.assets]) {
+  for (const assets of [config.capacitor?.assets, config.electron?.assets, config.expo?.assets]) {
     if (assets?.copies === undefined) continue
     requireValue(Array.isArray(assets.copies), 'assets.copies must be an array')
     for (const copy of assets.copies) {
@@ -190,6 +192,32 @@ export function validateConfig(value: unknown): Config {
   if (config.vue?.typecheck !== undefined) requireValue([false, 'build', 'noEmit'].includes(config.vue.typecheck), 'vue.typecheck must be build, noEmit, or false')
   if (config.capacitor?.platforms) requireValue(config.capacitor.platforms.length > 0 && config.capacitor.platforms.every(p => ['android', 'ios'].includes(p)), 'Invalid Capacitor platforms')
   return config
+}
+function validateExpo(expo: Config['expo'], keys: (entry: unknown, allowed: string[], label: string) => void, hookList: (value: unknown) => void) {
+  if (!expo) return
+  const platforms = ['android', 'ios', 'web']
+  if (expo.platforms !== undefined) requireValue(Array.isArray(expo.platforms) && expo.platforms.length > 0 && expo.platforms.every(p => platforms.includes(p)) && new Set(expo.platforms).size === expo.platforms.length, 'expo.platforms must list android, ios and/or web once each')
+  keys(expo.environmentByPlatform, platforms, 'expo.environmentByPlatform')
+  for (const values of [expo.environment, ...Object.values(expo.environmentByPlatform ?? {})]) if (values !== undefined) requireValue(values && typeof values === 'object' && !Array.isArray(values) && Object.entries(values).every(([key, value]) => /^[A-Za-z_]\w*$/u.test(key) && typeof value === 'string'), 'Expo environment mappings must map variable names to strings')
+  hookList(expo.prepare)
+  if (expo.prepareByEnv !== undefined) { requireValue(expo.prepareByEnv && typeof expo.prepareByEnv === 'object' && !Array.isArray(expo.prepareByEnv), 'expo.prepareByEnv must map environments to hooks'); Object.values(expo.prepareByEnv).forEach(hookList) }
+  if (expo.workflow !== undefined) requireValue(['managed', 'bare'].includes(expo.workflow), 'expo.workflow must be managed or bare')
+  if (expo.packageJson !== undefined) requireValue(typeof expo.packageJson === 'string' && expo.packageJson.length > 0 && !expo.packageJson.includes('\0'), 'expo.packageJson must be a non-empty path')
+  keys(expo.start, ['port', 'host', 'devClient'], 'expo.start')
+  if (expo.start?.port !== undefined) requireValue(Number.isInteger(expo.start.port) && expo.start.port > 0 && expo.start.port < 65536, 'expo.start.port must be a port number')
+  if (expo.start?.host !== undefined) requireValue(['lan', 'tunnel', 'localhost'].includes(expo.start.host), 'expo.start.host must be lan, tunnel or localhost')
+  if (expo.start?.devClient !== undefined) requireValue(typeof expo.start.devClient === 'boolean', 'expo.start.devClient must be a boolean')
+  keys(expo.export, ['output', 'afterExport'], 'expo.export')
+  if (expo.export?.output !== undefined) requireValue(typeof expo.export.output === 'string' && expo.export.output.length > 0 && !expo.export.output.includes('\0'), 'expo.export.output must be a non-empty path')
+  hookList(expo.export?.afterExport)
+  keys(expo.build, ['provider'], 'expo.build')
+  if (expo.build?.provider !== undefined) requireValue(['local', 'eas'].includes(expo.build.provider), 'expo.build.provider must be local or eas')
+  keys(expo.eas, ['buildProfiles', 'submitProfiles', 'channels'], 'expo.eas')
+  for (const [field, names] of Object.entries(expo.eas ?? {})) {
+    requireValue(names && typeof names === 'object' && !Array.isArray(names), `expo.eas.${field} must map environments to names`)
+    for (const [environment, name] of Object.entries(names)) requireValue(/^[a-zA-Z][\w-]*$/u.test(environment) && typeof name === 'string' && /^[\w.-]+$/u.test(name), `expo.eas.${field} must map environment names to profile or channel names`)
+  }
+  keys(expo.assets, ['source', 'background', 'outputs', 'copies'], 'expo.assets')
 }
 export function validateCommand(value: unknown): asserts value is Command { requireValue(Array.isArray(value) && value.length > 0 && value.every(x => typeof x === 'string' && !x.includes('\0')), 'A hook must be a non-empty argv array, not a shell string') }
 export async function loadConfig(cwd: string, explicit?: string): Promise<{ root: string; config: Config }> {

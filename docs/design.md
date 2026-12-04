@@ -14,6 +14,7 @@ The CLI separates workflows by project kind. A change for a Swift bundle should 
 | [src/result.ts](../src/result.ts) | Executable-only result banners, output preferences and exit-code preservation |
 | [src/interaction.ts](../src/interaction.ts) | Non-interactive and interactive modes, `rds`'s own questions and approvals |
 | [src/capacitor.ts](../src/capacitor.ts) / [src/android.ts](../src/android.ts) | Native workflow mechanics |
+| [src/expo.ts](../src/expo.ts) | Expo/React Native: dev server, web and native exports, prebuild, device runs, local or EAS builds, EAS submit and update, app.json versions, assets |
 | [src/versions.ts](../src/versions.ts) | Version preflight and monotonic native numbering |
 | [src/images.ts](../src/images.ts) / [src/screenshots.ts](../src/screenshots.ts) | Normalized assets, locale outputs, capture and resizing |
 | [src/locale-registration.ts](../src/locale-registration.ts) / [src/pbxproj.ts](../src/pbxproj.ts) | Read-only locale declaration checks, and verified, position-preserving Android/Xcode registration |

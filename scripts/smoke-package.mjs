@@ -76,7 +76,7 @@ try {
   const help = run(process.execPath, [entry, '--help'], temporary)
   assert.match(help, /^rds /)
   assert.match(help, /rds capacitor sync/)
-  for (const command of ['capacitor check-locales', 'capacitor register-locales', 'android inspect', 'electron check-signing-identity', 'esp32 check-size', 'app-links check', 'vendor check', 'vendor lock', 'capacitor run', 'cloudflare types', 'cloudflare seed-d1']) assert.ok(help.includes(`rds ${command}`), `Missing packed command: ${command}`)
+  for (const command of ['capacitor check-locales', 'capacitor register-locales', 'android inspect', 'electron check-signing-identity', 'esp32 check-size', 'app-links check', 'vendor check', 'vendor lock', 'capacitor run', 'cloudflare types', 'cloudflare seed-d1', 'expo export', 'expo build']) assert.ok(help.includes(`rds ${command}`), `Missing packed command: ${command}`)
   const invalid = spawnSync(process.execPath, [entry, 'unknown'], { cwd: temporary, encoding: 'utf8', windowsHide: true })
   assert.equal(invalid.status, 1)
   assert.match(invalid.stderr, /^rds: Unknown command:/)

@@ -13,6 +13,7 @@ An alias named `lint` might only run a typechecker. A script named `bundle` migh
 | Project component | Use | Leave in the application |
 | --- | --- | --- |
 | Vue frontend | `vue build` | Vite config, source generation, lint/test rules |
+| Expo (React Native) application | `expo`, `android` (local Android builds), `store` (local iOS uploads), `cloudflare` (web export) | `app.config.*` mapping an environment variable to app identity, `eas.json` profiles, native modules and config plugins, EAS credentials |
 | Capacitor application | `capacitor`, `android` | Artwork composition, catalogue adapters, platform cleanup, native security checks |
 | Mobile listing/release | `store` | Listing copy, screenshots, credentials, application readiness policy |
 | VS Code extension | `vscode` | Compilation/bundling entry points, tests, mocks, benchmarks |

@@ -26,7 +26,7 @@ export function outputPath(root: string, path: string): string {
   requireValue(target !== resolve(root), 'An output must not replace the project directory')
   return target
 }
-const packages: Record<string, string> = { vite: 'vite', 'vue-tsc': 'vue-tsc', tsc: 'typescript', cap: '@capacitor/cli', 'capacitor-assets': '@capacitor/assets', wrangler: 'wrangler', vsce: '@vscode/vsce', ovsx: 'ovsx', electron: 'electron', 'electron-builder': 'electron-builder', prisma: 'prisma' }
+const packages: Record<string, string> = { expo: 'expo', eas: 'eas-cli', 'expo-doctor': 'expo-doctor', vite: 'vite', 'vue-tsc': 'vue-tsc', tsc: 'typescript', cap: '@capacitor/cli', 'capacitor-assets': '@capacitor/assets', wrangler: 'wrangler', vsce: '@vscode/vsce', ovsx: 'ovsx', electron: 'electron', 'electron-builder': 'electron-builder', prisma: 'prisma' }
 export function resolveExecutable(command: string, args: string[], cwd: string, env: NodeJS.ProcessEnv = process.env): [string, string[]] {
   if (command === 'node') return [process.execPath, args]
   if (command === 'npm') {
