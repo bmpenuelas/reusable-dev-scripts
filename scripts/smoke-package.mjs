@@ -40,7 +40,7 @@ try {
   assert.ok(files.includes('dist/result.js'), 'Missing result banner runtime')
   assert.ok(files.includes('dist/interaction.js'), 'Missing interaction mode runtime')
   assert.ok(files.includes('dist/npm-version.js'), 'Missing npm version bump runtime')
-  for (const name of ['locale-registration', 'pbxproj', 'app-links', 'apk', 'signing', 'firmware-size', 'vendor', 'archive']) assert.ok(files.includes(`dist/${name}.js`), `Missing ${name} runtime`)
+  for (const name of ['locale-registration', 'pbxproj', 'app-links', 'apk', 'signing', 'firmware-size', 'vendor', 'archive', 'expo', 'metro', 'network', 'prepare', 'serial-ports', 'stale']) assert.ok(files.includes(`dist/${name}.js`), `Missing ${name} runtime`)
   assert.ok(files.includes('dist/bunny.js') && files.includes('dist/bunny.d.ts'), 'Missing Bunny runtime or declarations')
   for (const expected of ['bin/rds.mjs', 'dist/cli.js', 'dist/index.js', 'dist/index.d.ts', 'src/types.ts', 'src/cli.ts', 'support/store/Fastfile', 'support/store/Gemfile.lock', 'support/store/metadata.mjs', 'README.md', 'AGENTS.md', 'CHANGELOG.md', 'LICENSE']) assert.ok(files.includes(expected), `Missing packed file: ${expected}`)
   assert.ok(!files.some(path => /^(test|node_modules|\.rds)\//u.test(path)), 'Packed private or generated development files')
@@ -73,10 +73,12 @@ try {
   assert.equal(manifest.name, 'reusable-dev-scripts')
   assert.equal(run(process.execPath, [entry, '--version'], temporary).trim(), manifest.version)
   assert.deepEqual(manifest.bin, { rds: 'bin/rds.mjs' })
+  assert.deepEqual(manifest.publishConfig, { registry: 'https://registry.npmjs.org/', access: 'public' })
   const help = run(process.execPath, [entry, '--help'], temporary)
   assert.match(help, /^rds /)
   assert.match(help, /rds capacitor sync/)
-  for (const command of ['capacitor check-locales', 'capacitor register-locales', 'android inspect', 'electron check-signing-identity', 'esp32 check-size', 'app-links check', 'vendor check', 'vendor lock', 'capacitor run', 'cloudflare types', 'cloudflare seed-d1', 'expo export', 'expo build']) assert.ok(help.includes(`rds ${command}`), `Missing packed command: ${command}`)
+  const expoCommands = ['start', 'export', 'prebuild', 'run', 'status', 'install', 'build', 'submit', 'update', 'versions', 'assets', 'check'].map(command => `expo ${command}`)
+  for (const command of ['capacitor check-locales', 'capacitor register-locales', 'android inspect', 'electron check-signing-identity', 'esp32 check-size', 'esp32 ports', 'app-links check', 'vendor check', 'vendor lock', 'capacitor run', 'cloudflare types', 'cloudflare seed-d1', 'prepare', 'net address', ...expoCommands]) assert.ok(help.split(/\r?\n/u).includes(`  rds ${command}`), `Missing packed command: ${command}`)
   const invalid = spawnSync(process.execPath, [entry, 'unknown'], { cwd: temporary, encoding: 'utf8', windowsHide: true })
   assert.equal(invalid.status, 1)
   assert.match(invalid.stderr, /^rds: Unknown command:/)
@@ -90,6 +92,8 @@ try {
   assert.equal(api.defineConfig({ version: 1 }).version, 1)
   assert.equal(typeof api.runCli, 'function')
   assert.equal(typeof api.runSteps, 'function')
+  assert.equal(typeof api.syncAppJson, 'function')
+  assert.equal(typeof api.expoPlatforms, 'function')
   const stepOutput = run(process.execPath, ['--input-type=module', '-e', `
     import { runSteps } from ${JSON.stringify(pathToFileURL(join(temporary, 'package/dist/index.js')).href)};
     process.exitCode = await runSteps([['exec', '--no-banner', '--', 'node', '-e', "console.log('PACKED_STEPS_OK')"]], { cwd: ${JSON.stringify(temporary)} });

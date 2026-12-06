@@ -170,7 +170,7 @@ Each command below starts with `rds`. Configure only the modules you use.
 | Runtime | `exec -- <command> [args]` |
 | Agent skill | `skill install` |
 | Vue/Vite | `vue build` |
-| Expo (React Native) | `expo start`, `export` (also `--check`), `prebuild`, `run`, `build` (local or EAS), `submit`, `update`, `versions`, `assets`, `check` |
+| Expo (React Native) | `expo start`, `export` (also `--check`), `prebuild`, `run` (attaches to a Metro server that already runs), `status` (is Metro running), `install` (APK onto a connected Android device), `build` (local or EAS), `submit`, `update`, `versions`, `assets`, `check` |
 | Capacitor | `capacitor sync`, `copy`, `open`, `run`, `live`, `versions`, `prepare`, `assets`, `locales`, `check-locales`, `register-locales`, `screenshots` |
 | Android | `android build` (with `--kind <name>` for project-defined build settings), `install`, `inspect`, `start-adb` |
 | Store media | `media list`, `scaffold`, `view`, `capture`, `render`, `check`, `sheet` |
@@ -183,10 +183,10 @@ Each command below starts with `rds`. Configure only the modules you use.
 | Hosting reset | `hosting reset`, `drop`, `recreate` (destructive, unprotected environments only) |
 | Browser extensions | `browser package` |
 | Bunny backup route | `bunny update` (steps from `bunny.update.<env>`) |
-| Local development | `dev start`, `dev tabs`, `wait tcp`, `wait http`, `env template`, `validate`, `generate`, `check`, `prisma migrate`, `status` |
+| Local development | `prepare`, `dev start`, `dev tabs`, `net address`, `wait tcp`, `wait http`, `env template`, `validate`, `generate`, `check`, `prisma migrate`, `status` |
 | App links | `app-links generate`, `check` |
 | Pinned downloads | `vendor update`, `install`, `lock`, `check` (files, unpacked archives, GitHub release assets) |
-| Firmware tooling | `platformio -- <pio arguments>`, `esp32 check-size` |
+| Firmware tooling | `platformio -- <pio arguments>`, `esp32 check-size`, `esp32 ports` |
 
 Get exact supported flags without loading application configuration:
 

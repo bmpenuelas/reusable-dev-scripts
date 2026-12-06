@@ -65,7 +65,7 @@ Hooks are **argv arrays**, not strings interpreted by a shell:
 prepare: [['node', 'scripts/prepare-env.mjs', '--env', '{env}']]
 ```
 
-Only `{env}`, `{platform}`, and `{root}` are substituted, inside individual argv elements. No interpolation into a shell takes place. Batch wrappers on Windows reject shell interpolation/control characters. Hooks cannot be disabled with `--skip-build` if they are preparation/verification hooks.
+Only `{env}`, `{platform}`, and `{root}` are substituted, inside individual argv elements. (Environment-variable values in `expo.environment` and `capacitor.environment`, and wait target URLs, also accept `{lan-address}`: see [Local network address](#local-network-address).) No interpolation into a shell takes place. Batch wrappers on Windows reject shell interpolation/control characters. Hooks cannot be disabled with `--skip-build` if they are preparation/verification hooks.
 
 `production: { environments: ['production'], verify: [...] }` defines the authorization gate. It runs in the config root before production mutations. The default protected environment is `production`; custom protected names must be listed explicitly. The consumer still owns its security policy.
 
@@ -93,11 +93,13 @@ The environment reaches the app through variables, not through a mode: `expo.env
 
 | Command | Behavior |
 | --- | --- |
-| `expo start [--platform] [--host lan\|tunnel\|localhost] [--port] [--dev-client] [--clear]` | Metro dev server (`expo.start` holds defaults). Refused for a protected environment. |
+| `expo start [--platform] [--host lan\|tunnel\|localhost] [--port] [--dev-client] [--clear]` | Metro dev server (`expo.start` holds defaults). Refused for a protected environment. With `--host lan` (or no host) Metro is told to advertise this machine's [LAN address](#local-network-address) through `REACT_NATIVE_PACKAGER_HOSTNAME`, unless that variable is already set, so a machine with WSL, Docker or VPN adapters does not hand a phone an address it cannot reach. |
 | `expo export [--platform] [--output] [--configuration debug\|release] [--source-maps] [--clear]` | Static web site and/or native bundles into `expo.export.output` (default `dist`), then `expo.export.afterExport` hooks with `{output}` set to the absolute output folder. Runs the production gate for a protected environment. |
-| `expo export --check [--platform]` | Bundles every selected platform into `<root>/.expo/rds-export-check` and deletes it: proves the app resolves and compiles without a device. No gate, no output. |
-| `expo prebuild [--platform] [--clean]` | Generates `ios/` and `android/` (managed workflow, the default). CocoaPods are installed only on macOS (`--no-install` elsewhere). Refused when `expo.workflow` is `bare`, whose native projects are committed. |
-| `expo run --platform android\|ios [--device <name>] [--configuration debug\|release] [--clean]` | `expo run:<platform>`: build, install and launch with the local toolchain. Expo matches `--device` against device names (an AVD or simulator name). `--device` is required with `--non-interactive`; release runs pass the production gate. |
+| `expo export --check [--platform]` | Bundles every selected platform into a fresh `<root>/.expo/rds-export-check-*` directory and removes only that directory, even on failure. Proves the app resolves and compiles without a device. No gate, no retained output. |
+| `expo prebuild [--platform] [--clean] [--if-changed]` | Generates `ios/` and `android/` (managed workflow, the default). With `--if-changed` a platform is skipped while its folder exists and the inputs are what the last successful prebuild saw: the app config (`app.config.*`), `app.json`, `package.json` and `plugins/` in `expo.root`, the files named by `expo.prebuildInputs` (paths relative to the config root, `{env}` expanded), the environment and `--clean`. The fingerprint is kept in `.rds/state/` (keep `.rds/` out of Git). Without the flag it always runs. CocoaPods are installed only on macOS (`--no-install` elsewhere). Refused when `expo.workflow` is `bare`, whose native projects are committed. |
+| `expo run --platform android\|ios [--device <name>] [--configuration debug\|release] [--clean] [--port] [--no-bundler]` | `expo run:<platform>`: build, install and launch with the local toolchain. Expo matches `--device` against device names (an AVD or simulator name). `--device` is required with `--non-interactive`; release runs pass the production gate. See [Metro reuse](#metro-reuse). |
+| `expo status [--port] [--check]` | Read-only: whether a Metro dev server answers on the Metro port and which project it serves. `--check` fails unless it is this app's. See [Metro reuse](#metro-reuse). |
+| `expo install [--platform android] [--device <id> \| --physical] [--configuration debug\|release] [--replace] [--launch] [--kind] [--clean]` | Installs the app on a connected Android device: prebuild (managed workflow), the Gradle `assemble<Configuration>` task for an APK with the app variant variables, then [`android install`](#android) (device selection, verification, `--replace`, `--launch`). `debug` (default) loads its JavaScript from Metro, and a debug install ends with a warning when no Metro of this app answers on the Metro port; `release` embeds the bundle, so the app runs without the computer. Needs `android.appId` or `android.appIdByEnv` only for `--replace` and `--launch`. Release installs pass the production gate for a protected environment. iOS devices go through `expo run`. |
 | `expo build --platform android\|ios [--provider local\|eas]` | Release build. `local` (default, or `expo.build.provider`): prebuild for the managed workflow, then the [Android](#android) Gradle build in `<root>/android` with `--format`, `--configuration`, `--kind`, `--clean` and `--reveal`, and with the app variant variables so Gradle evaluates the same config. Local iOS release builds are refused with a pointer to `expo prebuild` + `store upload-build`, which own Xcode signing. `eas`: `eas build` with the environment's profile (`expo.eas.buildProfiles[env]`, else the environment name, or `--profile`), `--local` to build on this machine, `--output` for the artifact. |
 | `expo submit --platform android\|ios (--artifact <file> \| --latest) [--profile]` | EAS Submit with `expo.eas.submitProfiles[env]` (default the environment name). |
 | `expo update --message <text> [--platform] [--channel]` | EAS Update (over-the-air JavaScript update) to `expo.eas.channels[env]` (default the environment name). |
@@ -106,6 +108,21 @@ The environment reaches the app through variables, not through a mode: `expo.env
 | `expo check` | Read-only: `expo install --check`, evaluates the public app config, and runs `expo-doctor` if the project has it installed. |
 
 EAS commands pass `--non-interactive` in unattended runs; Expo commands get `CI=true`. Sign-in for EAS is the CLI's own (`eas login` or an `EXPO_TOKEN` in the environment); rds never reads or stores it. To publish the web export, point a Cloudflare Pages target's `directory` at the export folder and run `cloudflare deploy-pages` after `expo export --platform web`.
+
+### Metro reuse
+
+`expo run` builds and installs the app and, by default, also starts Metro on the Metro port (`--port`, else `expo.start.port`, else 8081). When `rds dev start` or `rds expo start` already runs Metro there, a second server cannot start. Expo is meant to notice that the port is held by this app's own server and attach to it, but it finds the process with `lsof` and `ps`, which Windows does not have, so on Windows it reports "Port 8081 is being used by another process" and offers or takes another port, which a device configured for 8081 never uses.
+
+rds asks the server instead: before the build it requests `/status` on the loopback addresses (`127.0.0.1`, `::1`) of the Metro port. A Metro server answers `packager-status:running` and names its project in the `X-React-Native-Project-Root` header (Expo's does; a server that names none is never assumed to be this app's). The probe is read-only, never throws, gives up after two seconds and is skipped in a dry run.
+
+| Metro on the port | `expo run` |
+| --- | --- |
+| nothing | Starts Metro itself. `--port <n>` (or `expo.start.port`) is passed on, so `run` and `start` agree on the port. |
+| this app's server, on 8081 | Passes `--no-bundler` so Expo only builds, installs and launches the app against the running server, and says so. |
+| this app's server, on another port | Fails with the reason: Expo can attach to port 8081 only. Stop it and start it on 8081. |
+| another project's server | Leaves it alone and says so; Expo offers another port for its own server. |
+
+`--no-bundler` forces the attach without asking (and still requires port 8081, because Expo rejects `--port` together with `--no-bundler` and falls back to 8081). `expo status` prints the same answer for scripts, and `--check` fails unless Metro for this app runs, for example to guard a step that needs a running server. `expo install` (debug) uses the probe to warn, after the install, when no Metro of this app answers.
 
 ## Capacitor
 
@@ -193,10 +210,10 @@ The edits assume Xcode's own text format for `project.pbxproj` and an XML `Info.
 
 ## Android
 
-`android.root` defaults to `<capacitor.root>/android`; optional `module` defaults to `app`. Optional `javaHome` and `sdkRoot` override standard environment variables. Otherwise Android Studio's bundled JDK is discovered. `appId` is the installed APK's application ID for verification and explicit replacement; include any Gradle `applicationIdSuffix` (for example, `com.example.app.debug`). It need not equal the release/Capacitor/store ID and does not change those identities. `apk`, `aab`, `mapping` can override artifact paths relative to Android root.
+`android.root` defaults to `<capacitor.root>/android`; optional `module` defaults to `app`. Optional `javaHome` and `sdkRoot` override standard environment variables. Otherwise Android Studio's bundled JDK is discovered. `appIdByEnv` maps an environment name to its application ID when the ID differs between environments (an app variant per environment); it takes precedence over `appId` for the selected `--env`. `appId` is the installed APK's application ID for verification and explicit replacement; include any Gradle `applicationIdSuffix` (for example, `com.example.app.debug`). It need not equal the release/Capacitor/store ID and does not change those identities. `apk`, `aab`, `mapping` can override artifact paths relative to Android root.
 
 - `build --configuration debug|release --format apk|aab [--kind <name>] [--clean] [--reveal]`: runs Gradle and verifies the expected artifact. Defaults to release AAB. The `buildSettings.android` lists for `all`, the configuration and the optional `--kind` are passed as `-PNAME=value` Gradle properties (see Build settings). `--reveal` is a best-effort file-manager action after verification. Windows Explorer launches visibly and its normal shell-handoff exit codes 0 and 1 are accepted without a warning; a genuine launch/other-exit failure logs a warning and leaves the successful build successful. Other tools still require exit code 0. Gradle failures and missing artifacts still fail the command. Custom Gradle tasks can follow `--`; artifact inference and reveal are skipped for them. After a verified release build, the R8 mapping (`android.mapping`, default `<module>/build/outputs/mapping/release/mapping.txt`) and native debug symbols (`<module>/build/outputs/native-debug-symbols/release/native-debug-symbols.zip`) are logged when they exist, ready for upload to the Play Console.
-- `install [--artifact <config-root-relative-apk>] [--device <serial>] [--physical] [--replace]`: installs an **already built** debug/custom APK and verifies it against `android.appId`. Device selection, existing-install lookup, explicit removal, APK installation and package verification have distinct step labels. No build, sync, uninstall, launch, or version bump is implicit. If installation reports success but final verification fails, compare the APK's actual application ID with `android.appId`; do not uninstall an unrelated release package to address a debug-ID mismatch.
+- `install [--artifact <config-root-relative-apk>] [--device <serial>] [--physical] [--replace] [--launch]`: installs an **already built** debug/custom APK and verifies it against `android.appId`. Device selection, existing-install lookup, explicit removal, APK installation and package verification have distinct step labels. `--launch` starts the app (a launcher intent through `adb shell monkey`) after verification and needs the application ID. No build, sync, uninstall, launch, or version bump is implicit. If installation reports success but final verification fails, compare the APK's actual application ID with `android.appId`; do not uninstall an unrelated release package to address a debug-ID mismatch.
 - `start-adb`: starts the ADB server using the configured SDK or consumer PATH and Android environment. No device, app ID or native project is required. It does not select/install/uninstall an app. Dry-run plans the operation; protected environments still require authorization.
 - `inspect --artifact <config-root-relative.apk> [--format text|json]`: read-only report of an existing APK from the Android SDK's `aapt2 dump badging`: package ID, version name and code, minimum and target SDK, whether it is debuggable, declared permissions and the permissions the platform implies. `aapt2` comes from the newest installed `build-tools` of `android.sdkRoot`, `ANDROID_SDK_ROOT` or `ANDROID_HOME`, else from PATH. With `--format json` stdout holds only the JSON object (`packageName`, `versionName`, `versionCode`, `minSdk`, `targetSdk`, `debuggable`, `permissions`, `impliedPermissions`; step lines and the banner go to stderr). It decides nothing: which permissions or versions are acceptable is a check in your project. App bundles are not supported, and it does not verify the signature.
 
@@ -311,11 +328,21 @@ These families cover the mechanics most projects rewrite for local work. They ho
 
 Commands and hooks resolve `pnpm` through the running pnpm when rds was started by it, so `rds exec -- pnpm …` and `dev.processes` work on Windows without a `.cmd` shim. `rds` resolves to the installed toolkit's own CLI, which allows a hook such as `['rds', 'env', 'check', '--env', '{env}']`. On Windows a bare command name is looked up on `PATH` as `.exe`, `.cmd` or `.bat` the way a shell would, and batch files keep the existing argument checks.
 
+### Preparing the local system
+
+`rds prepare --profile <name>`
+
+When rds itself is a source checkout (a `link:` dependency or a clone, recognised by its `tsconfig.json`) whose `dist/` is older than `src/`, a live command first runs `npm run build` there and then runs the command again, printing a line on stderr. Dry-run, help and version only warn; they never rebuild. If the build fails the stale build runs after a warning. `RDS_AUTO_BUILD=0` disables the rebuild, `RDS_STALE_BUILD_CHECK=0` also the warning; an installed npm package is never checked.
+
+`prepare: { steps: { <name>: { command, root?, environment?, label?, inputs?, creates?, verbose? } }, profiles: { <name>: [step | [step, step], …] } }`. A profile lists step names; they run in order, and the steps of a nested array run at the same time. The first failure stops the profile and is the command's result. Every `command` is an argv array, run in the config root (or `root` inside it) with `{env}` and `{root}` expanded in the command, `inputs`, `creates` and `environment` values. This is the same trust level as `dev.processes`: the commands are the project's own and are not checked by rds. A protected environment needs `--allow-production` and passes the production verification hooks. Use it to bring generated files, services, databases and builds up to date before a command that needs them, so none of them depends on remembering a separate command.
+
+Output of a step is hidden unless the step fails (then it is printed) or has `verbose: true`; each step logs one line when it finishes with its duration. A step with `inputs` or `creates` is skipped when every `creates` path exists and the content of the `inputs` is what the last successful run saw (a fingerprint of the files and the command, kept per environment in `.rds/state/`). An `inputs` entry names a path inside the config root: a file, a directory (files below it, skipping links, `node_modules` and `.git`), or a path where a segment contains `*`, which matches within that one segment (`apps/*/package.json`). An explicit input or wildcard match that resolves outside the config root is refused. Missing paths count as empty. `creates` alone skips the step while its output exists. A failed step writes no fingerprint, so it runs again. Dry-run plans every step without checking or writing fingerprints. The same fingerprint containment and dry-run rules apply to `expo prebuild --if-changed`.
+
 ### Dev processes
 
-`rds dev start`
+`rds dev start [--skip-prepare]`
 
-`dev: { root?, processes: [{ name, command, root?, environment?, optional? }] }`. Every process starts at once with an argv `command`, run in `dev.root` (or the process `root` inside it), and its output is printed line by line with a colored `[name]` prefix. `environment` accepts the same `{env}` / `{root}` placeholders as other environment mappings, and `FORCE_COLOR=1` is set so tools keep their colors in a pipe.
+`dev: { root?, processes: [{ name, command, root?, environment?, optional? }], prepare? }`. When `dev.prepare` names a [prepare profile](#preparing-the-local-system), `dev start` and `dev tabs` run it first (`--skip-prepare` skips it), so the processes never start from an outdated system. Every process starts at once with an argv `command`, run in `dev.root` (or the process `root` inside it), and its output is printed line by line with a colored `[name]` prefix. `environment` accepts the same `{env}` / `{root}` placeholders as other environment mappings, and `FORCE_COLOR=1` is set so tools keep their colors in a pipe.
 
 The first process to end ends the session: the others receive SIGTERM and the result is the first process's result. Ctrl+C is a normal stop and exits 0. Dry-run lists the processes without starting them. Names must be unique. Add `--env` to select the value of `{env}`.
 
@@ -327,13 +354,23 @@ An entry with `optional: true` is skipped unless `--with name[,name]` names it; 
 
 `rds wait tcp [--target <name>] [--timeout <seconds>]`
 
-`wait: { targets: { <name>: { host?, port?, url?, variable?, envFile?, timeout?, hint? } } }`. A target is a `host` and `port`, a `url`, or a `variable` holding a URL, read from the process environment first and then from `envFile` (dotenv, relative to the config root). The port falls back to the scheme default for HTTP, MySQL, PostgreSQL, Redis, MongoDB and AMQP. `--target` is optional when there is a single target. The default timeout is 90 seconds, retried every second.
+`wait: { targets: { <name>: { host?, port?, url?, variable?, envFile?, timeout?, hint?, start? } } }`. `start` is an argv command that `wait tcp` runs when the target is loopback (`localhost`, an IPv4 address in `127.0.0.0/8`, or `::1`) and nothing answers yet, for example `['docker', 'compose', 'up', '-d', '--wait', 'mysql']`; it must be safe to run when the service is already up. Starting in a protected environment requires `--allow-production` and runs the configured production verification first. A target on any other host is never started, and a local server that already answers is left alone. It does not apply to `wait http`. A target is a `host` and `port`, a `url`, or a `variable` holding a URL, read from the process environment first and then from `envFile` (dotenv, relative to the config root). The port falls back to the scheme default for HTTP, MySQL, PostgreSQL, Redis, MongoDB and AMQP. `--target` is optional when there is a single target. The default timeout is 90 seconds, retried every second.
 
 Only the host and port are printed, never the URL or its credentials. `hint` is appended to the failure message. Dry-run does not connect.
 
 `rds wait http [--target <name>] [--timeout <seconds>]`
 
+A target `url` (or the URL read from `variable`) may contain `{lan-address}`, which is replaced by this machine's [LAN address](#local-network-address): useful to prove that the port a phone will use is reachable from the network and not only from `localhost`.
+
 Uses a configured `url` or `variable` with optional `envFile` (same precedence as TCP), not a bare host and port. Sends GET, expects the exact `status` (default 200), and optionally checks an exact response-header value with `marker: { header: 'x-release', value: '2026-01' }`. Set the header in the application you want to check; the command does not interpret the body. It uses the first response without following redirects, always verifies HTTPS certificates, and rejects URL userinfo and fragments. URL contents, headers, response bodies and marker values are not printed. Each attempt is limited to five seconds within the overall timeout (default 90 seconds), with up to a second between attempts. Dry-run neither reads the URL variable/file nor makes a request.
+
+### Local network address
+
+A phone on the same Wi-Fi reaches a service on your computer through the computer's private IPv4 address, never `localhost`. `rds net address` prints it, and `{lan-address}` stands for it in `expo.environment` and `capacitor.environment` values (so the app config can learn it) and in `wait` target URLs. The value is looked up when a command runs and only when a value contains the token, so nothing machine-specific is committed. Without a network connection the token becomes an empty string in an environment value and fails the wait target.
+
+Detection prefers real adapters over WSL, Hyper-V, Docker, VirtualBox, VMware and VPN adapters (by name and by MAC prefix), then Wi-Fi and Ethernet names, then `192.168.x.x` before `10.x.x.x` before `172.16-31.x.x` (Docker's default range). Virtual adapters are used only when nothing else exists. Link-local and carrier-grade NAT (`100.64.0.0/10`, VPN overlays) addresses are never chosen. Set `RDS_LAN_ADDRESS` to an IPv4 address to override detection on a machine whose adapters cannot be told apart. `capacitor live --host auto` uses the same detection.
+
+The computer's firewall must still allow the port; rds cannot change that. A `wait http` target on `http://{lan-address}:<port>/...` is a quick check that the port is open to the network.
 
 ### Environment files
 
@@ -403,6 +440,19 @@ Read-only check of an already built binary against its partition table, for CI o
 ```
 
 `slots` are the partitions that were considered and `budgetBytes` is the smallest of them. A binary that does not fit still prints the object, with `fits: false` and a possibly negative `freeBytes`, and the command exits non-zero. Invalid arguments, missing files and unusable partition tables print no JSON.
+
+### ESP32 serial ports
+
+`rds esp32 ports [--port <port>] [--native-port <port>] [--no-auto] [--timeout <seconds>] [--format text|json]`
+
+Many ESP32-S3 boards have two USB connectors. A UART bridge (CH34x, CP210x, FTDI or Prolific) is the usual way to flash, but it carries only the ROM and ESP-IDF console. The application's own `Serial` output (and anything a provisioning tool reads from it) arrives on the chip's native USB (Espressif VID 303A), a different COM port or `/dev/tty` node that only exists while the firmware runs.
+
+Without `--port` or `--native-port` the command lists the USB serial ports it can see with a `kind` of `native`, `bridge` or `other` (`--format json`: `{ "ports": [{ "path", "vid", "pid", "description", "kind" }] }`). With them it prints the port to read the firmware's output from:
+
+- `--native-port <port>` is used exactly as given and is never searched for, because the native port can appear only after the freshly flashed firmware starts. It is refused only when it is listed as a UART bridge.
+- `--port <port>` that is not a known UART bridge is printed unchanged. A UART bridge waits up to `--timeout` seconds (default 30) for exactly one other native port. Several native ports are an error that names them, never a guess, so a second board on the bench is not picked by mistake. `--no-auto` keeps `--port` whatever it is.
+
+`--format json` prints `{ "port", "requestedPort", "detected" }` alone on stdout; the explanation of what is being waited for goes to stderr. Windows reads the PnP device list through PowerShell, Linux reads `/sys/class/tty`, and macOS has only the `/dev/cu.*` names to classify by. Nothing is opened or written, and no configuration is needed. `--dry-run` prints a plan without looking at the machine.
 
 ## Pinned downloads
 

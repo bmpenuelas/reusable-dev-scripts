@@ -15,7 +15,7 @@ export function validateConfig(value: unknown): Config {
   requireValue(value && typeof value === 'object' && !Array.isArray(value), 'Configuration must be an object')
   const data = value as Record<string, unknown>
   requireValue(data.version === 1, 'Configuration version must be 1')
-  const allowed = ['version', 'output', 'production', 'vue', 'expo', 'capacitor', 'android', 'store', 'electron', 'swift', 'vscode', 'cloudflare', 'browser', 'dev', 'wait', 'env', 'prisma', 'bunny', 'platformio', 'buildSettings', 'media', 'hostinger', 'defaultEnvironment', 'appLinks', 'vendor']
+  const allowed = ['version', 'output', 'production', 'vue', 'expo', 'capacitor', 'android', 'store', 'electron', 'swift', 'vscode', 'cloudflare', 'browser', 'dev', 'wait', 'prepare', 'env', 'prisma', 'bunny', 'platformio', 'buildSettings', 'media', 'hostinger', 'defaultEnvironment', 'appLinks', 'vendor']
   for (const [key, section] of Object.entries(data)) {
     requireValue(allowed.includes(key), `Unknown configuration section: ${key}`)
     if (key !== 'version' && key !== 'defaultEnvironment') requireValue(section && typeof section === 'object' && !Array.isArray(section), `Invalid ${key} configuration`)
@@ -23,14 +23,14 @@ export function validateConfig(value: unknown): Config {
   const fields: Record<string, string[]> = {
     output: ['banners'],
     production: ['environments', 'verify'], vue: ['root', 'typecheck', 'modes'],
-    expo: ['root', 'platforms', 'environment', 'environmentByPlatform', 'prepare', 'prepareByEnv', 'workflow', 'packageJson', 'start', 'export', 'build', 'eas', 'assets'],
+    expo: ['root', 'platforms', 'environment', 'environmentByPlatform', 'prepare', 'prepareByEnv', 'prebuildInputs', 'workflow', 'packageJson', 'start', 'export', 'build', 'eas', 'assets'],
     capacitor: ['root', 'packageJson', 'platforms', 'androidProject', 'iosProject', 'assets', 'locales', 'live', 'screenshots', 'prepare', 'prepareByEnv', 'build', 'buildByPlatform', 'environment', 'environmentByPlatform', 'afterBuild', 'afterSync', 'verify', 'androidModules', 'localeRegistration'],
-    android: ['root', 'appId', 'module', 'apk', 'aab', 'mapping', 'javaHome', 'sdkRoot'],
+    android: ['root', 'appId', 'appIdByEnv', 'module', 'apk', 'aab', 'mapping', 'javaHome', 'sdkRoot'],
     store: ['root', 'locales', 'appLocales', 'defaultLocale', 'defaultLocales', 'iosDevices', 'androidId', 'iosId', 'appleKey', 'playKey', 'allowExternalCredentials', 'iosProject', 'iosScheme', 'hooks', 'versionPackage'],
     electron: ['root', 'artifactName', 'url', 'start', 'assets', 'output', 'builderConfig', 'notaryProfile', 'prepare'],
     swift: ['root', 'executable', 'plist', 'resources', 'entitlements', 'output', 'identity', 'icon', 'iconOutput'],
     vscode: ['root', 'prepare', 'noDependencies', 'output'], cloudflare: ['targets', 'credentialsFile'], hostinger: ['targets', 'credentialsFile'], browser: ['root', 'directory', 'output', 'prepare'],
-    dev: ['root', 'processes'], wait: ['targets'], env: ['directory', 'module', 'environments', 'autoCreate', 'hints'], prisma: ['root', 'envFile', 'variable'], bunny: ['update'], platformio: ['root', 'coreDir'], buildSettings: ['android', 'ios'], vendor: ['root', 'lockFile', 'maxBytes', 'maxExtractedBytes', 'files']
+    dev: ['root', 'processes', 'prepare'], prepare: ['steps', 'profiles'], wait: ['targets'], env: ['directory', 'module', 'environments', 'autoCreate', 'hints'], prisma: ['root', 'envFile', 'variable'], bunny: ['update'], platformio: ['root', 'coreDir'], buildSettings: ['android', 'ios'], vendor: ['root', 'lockFile', 'maxBytes', 'maxExtractedBytes', 'files']
   }
   if (data.defaultEnvironment !== undefined) requireValue(typeof data.defaultEnvironment === 'string' && /^[a-zA-Z][\w-]*$/u.test(data.defaultEnvironment), 'defaultEnvironment must be an environment name')
   const keys = (entry: unknown, allowed: string[], label: string) => {
@@ -151,9 +151,28 @@ export function validateConfig(value: unknown): Config {
       if (entry.optional !== undefined) requireValue(typeof entry.optional === 'boolean', 'dev process optional must be a boolean')
     }
   }
+  if (config.prepare) {
+    requireValue(config.prepare.steps && typeof config.prepare.steps === 'object' && !Array.isArray(config.prepare.steps), 'prepare.steps must be an object')
+    requireValue(config.prepare.profiles && typeof config.prepare.profiles === 'object' && !Array.isArray(config.prepare.profiles) && Object.keys(config.prepare.profiles).length > 0, 'prepare.profiles must be a non-empty object')
+    for (const [name, step] of Object.entries(config.prepare.steps)) {
+      requireValue(/^[\w.-]+$/u.test(name), 'prepare step names use letters, digits, dot, dash or underscore')
+      keys(step, ['command', 'root', 'environment', 'label', 'inputs', 'creates', 'verbose'], 'prepare step')
+      validateCommand(step.command)
+      if (step.root !== undefined) requireValue(typeof step.root === 'string' && step.root.length > 0, 'prepare step root must be a non-empty string')
+      if (step.label !== undefined) requireValue(typeof step.label === 'string' && step.label.length > 0, 'prepare step label must be a non-empty string')
+      if (step.verbose !== undefined) requireValue(typeof step.verbose === 'boolean', 'prepare step verbose must be a boolean')
+      for (const field of ['inputs', 'creates'] as const) if (step[field] !== undefined) requireValue(Array.isArray(step[field]) && step[field].every(path => typeof path === 'string' && path.length > 0), `prepare step ${field} must be an array of non-empty strings`)
+    }
+    for (const [name, profile] of Object.entries(config.prepare.profiles)) {
+      requireValue(/^[\w.-]+$/u.test(name) && Array.isArray(profile) && profile.length > 0, `prepare profile ${name} must be a non-empty array of step names`)
+      for (const entry of profile) for (const stepName of typeof entry === 'string' ? [entry] : Array.isArray(entry) && entry.length > 0 ? entry : [undefined]) requireValue(typeof stepName === 'string' && Object.hasOwn(config.prepare.steps, stepName), `prepare profile ${name} names an unknown step: ${String(stepName)}`)
+    }
+  }
+  if (config.dev?.prepare !== undefined) requireValue(typeof config.dev.prepare === 'string' && config.prepare && Object.hasOwn(config.prepare.profiles, config.dev.prepare), 'dev.prepare must name a prepare profile')
   if (config.wait) requireValue(config.wait.targets && typeof config.wait.targets === 'object' && !Array.isArray(config.wait.targets), 'wait.targets must be an object')
   for (const target of Object.values(config.wait?.targets ?? {})) {
-    keys(target, ['host', 'port', 'url', 'variable', 'envFile', 'timeout', 'hint', 'status', 'marker'], 'wait target')
+    keys(target, ['host', 'port', 'url', 'variable', 'envFile', 'timeout', 'hint', 'status', 'marker', 'start'], 'wait target')
+    if (target.start !== undefined) validateCommand(target.start)
     requireValue(!!(target.url || target.variable || (target.host && target.port)), 'A wait target needs host and port, a url, or a variable')
     for (const field of ['port', 'timeout'] as const) if (target[field] !== undefined) requireValue(typeof target[field] === 'number' && target[field] > 0, `wait target ${field} must be a positive number`)
     for (const field of ['host', 'url', 'variable', 'envFile', 'hint'] as const) if (target[field] !== undefined) requireValue(typeof target[field] === 'string' && target[field].length > 0, `wait target ${field} must be a non-empty string`)
@@ -201,6 +220,7 @@ function validateExpo(expo: Config['expo'], keys: (entry: unknown, allowed: stri
   for (const values of [expo.environment, ...Object.values(expo.environmentByPlatform ?? {})]) if (values !== undefined) requireValue(values && typeof values === 'object' && !Array.isArray(values) && Object.entries(values).every(([key, value]) => /^[A-Za-z_]\w*$/u.test(key) && typeof value === 'string'), 'Expo environment mappings must map variable names to strings')
   hookList(expo.prepare)
   if (expo.prepareByEnv !== undefined) { requireValue(expo.prepareByEnv && typeof expo.prepareByEnv === 'object' && !Array.isArray(expo.prepareByEnv), 'expo.prepareByEnv must map environments to hooks'); Object.values(expo.prepareByEnv).forEach(hookList) }
+  if (expo.prebuildInputs !== undefined) requireValue(Array.isArray(expo.prebuildInputs) && expo.prebuildInputs.every(path => typeof path === 'string' && path.length > 0 && !path.includes('\0')), 'expo.prebuildInputs must be an array of non-empty paths')
   if (expo.workflow !== undefined) requireValue(['managed', 'bare'].includes(expo.workflow), 'expo.workflow must be managed or bare')
   if (expo.packageJson !== undefined) requireValue(typeof expo.packageJson === 'string' && expo.packageJson.length > 0 && !expo.packageJson.includes('\0'), 'expo.packageJson must be a non-empty path')
   keys(expo.start, ['port', 'host', 'devClient'], 'expo.start')

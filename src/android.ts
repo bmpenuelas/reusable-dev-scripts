@@ -26,10 +26,10 @@ export function androidMapping(ctx: Context): string {
   return inside(androidRoot(ctx), ctx.config.android?.mapping ?? `${module}/build/outputs/mapping/release/mapping.txt`)
 }
 /** `env` adds variables for the Gradle run (an Expo app variant, for example). */
-export async function androidBuild(ctx: Context, tasks: string[] = [], debug = false, env: NodeJS.ProcessEnv = {}) {
+export async function androidBuild(ctx: Context, tasks: string[] = [], debug = false, env: NodeJS.ProcessEnv = {}, forced?: { configuration: 'debug' | 'release'; format: 'apk' | 'aab' }) {
   await ctx.guard(androidRoot(ctx), 'android')
-  const configuration = debug ? 'debug' : ctx.choice('configuration', ['debug', 'release'], 'release')
-  const format = debug ? 'apk' : ctx.choice('format', ['apk', 'aab'], 'aab')
+  const configuration = forced?.configuration ?? (debug ? 'debug' : ctx.choice('configuration', ['debug', 'release'], 'release'))
+  const format = forced?.format ?? (debug ? 'apk' : ctx.choice('format', ['apk', 'aab'], 'aab'))
   requireValue(!(configuration === 'debug' && format === 'aab'), 'Debug builds must use --format apk')
   const root = androidRoot(ctx)
   requireValue(ctx.dryRun || existsSync(join(root, process.platform === 'win32' ? 'gradlew.bat' : 'gradlew')), 'Gradle wrapper not found in configured Android root')
@@ -84,21 +84,28 @@ export async function device(ctx: Context): Promise<string> {
   if (ctx.dryRun) return ctx.string('device', '<device>')
   return selectDevice((await adb(ctx, ['devices'], true, 'List Android devices')).stdout, ctx.string('device'), ctx.boolean('physical'))
 }
-export async function androidInstall(ctx: Context) {
+/** The application ID of the selected environment: `android.appIdByEnv[<env>]`, else `android.appId`. */
+export function androidAppId(ctx: Context): string | undefined { return ctx.config.android?.appIdByEnv?.[ctx.environment] ?? ctx.config.android?.appId }
+export async function androidInstall(ctx: Context, configuration: 'debug' | 'release' = 'debug') {
   await ctx.guard(androidRoot(ctx), 'android')
   const id = await device(ctx)
-  const apk = ctx.string('artifact') ? inside(ctx.root, ctx.string('artifact')) : artifacts(ctx, 'debug', 'apk')
+  const apk = ctx.string('artifact') ? inside(ctx.root, ctx.string('artifact')) : artifacts(ctx, configuration, 'apk')
+  const appId = androidAppId(ctx)
   requireValue(ctx.dryRun || existsSync(apk), 'APK not found; build first or provide --artifact')
   if (ctx.boolean('replace')) {
-    const appId = ctx.config.android?.appId; requireValue(appId && /^[\w.]+$/u.test(appId), 'Configure android.appId before replacing an installation')
+    requireValue(appId && /^[\w.]+$/u.test(appId), 'Configure android.appId before replacing an installation')
     ctx.log('[rds] Explicit replacement removes the installed app and its local data')
     const installed = await adb(ctx, ['-s', id, 'shell', 'pm', 'path', appId], true, 'Check existing Android installation')
     if (ctx.dryRun || /^package:/mu.test(installed.stdout)) await adb(ctx, ['-s', id, 'uninstall', appId], true, 'Remove existing Android installation')
   }
   const result = await adb(ctx, ['-s', id, 'install', '-r', apk], true, 'Install Android APK')
   requireValue(ctx.dryRun || /^Success\s*$/mu.test(result.stdout), 'ADB did not confirm successful installation')
-  if (ctx.config.android?.appId) {
-    const verified = await adb(ctx, ['-s', id, 'shell', 'pm', 'path', ctx.config.android.appId], true, 'Verify installed Android package')
+  if (appId) {
+    const verified = await adb(ctx, ['-s', id, 'shell', 'pm', 'path', appId], true, 'Verify installed Android package')
     requireValue(ctx.dryRun || /^package:/mu.test(verified.stdout), 'Installed Android package could not be verified')
+  }
+  if (ctx.boolean('launch')) {
+    requireValue(appId && /^[\w.]+$/u.test(appId), 'Configure android.appId (or android.appIdByEnv) before launching the app')
+    await adb(ctx, ['-s', id, 'shell', 'monkey', '-p', appId, '-c', 'android.intent.category.LAUNCHER', '1'], true, 'Launch Android app')
   }
 }

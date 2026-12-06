@@ -25,8 +25,9 @@ test('every public command can plan without writes, subprocesses or credential v
     cloudflare: { targets: { worker: { kind: 'worker', config: 'wrangler.toml', d1Database: 'fixture-db', d1Seed: 'seed/never-run.sql', typesFile: 'worker-configuration.d.ts', secretsFile: 'never-read-credentials.json', secretNames: ['SESSION_SECRET'] }, pages: { kind: 'pages', directory: 'web', projectName: 'fixture' } } },
     hostinger: { targets: { api: { domain: 'api.example.com', username: 'account_example', directory: 'bundle', envFile: 'never-read.env', databaseVariable: 'DATABASE_URL' } } },
     browser: { directory: 'extension/dist', output: 'extension.zip' },
-    dev: { processes: [{ name: 'one', command: ['node', '-e', 'NEVER_EXECUTE_OR_LOG_SECRET'] }, { name: 'two', command: ['node', '-e', ''] }] },
-    wait: { targets: { database: { host: '127.0.0.1', port: 9 }, api: { variable: 'URL_NOT_SET', envFile: 'never-read.env', status: 204, marker: { header: 'x-release', value: 'NEVER_EXECUTE_OR_LOG_SECRET' } } } },
+    dev: { processes: [{ name: 'one', command: ['node', '-e', 'NEVER_EXECUTE_OR_LOG_SECRET'] }, { name: 'two', command: ['node', '-e', ''] }], prepare: 'local' },
+    prepare: { steps: { one: { command: ['node', '-e', 'NEVER_EXECUTE_OR_LOG_SECRET'], inputs: ['package.json'], creates: ['node_modules'] }, two: { command: ['node', '-e', ''] } }, profiles: { local: ['one', ['two']] } },
+    wait: { targets: { database: { host: '127.0.0.1', port: 9, start: ['node', '-e', 'NEVER_EXECUTE_OR_LOG_SECRET'] }, api: { variable: 'URL_NOT_SET', envFile: 'never-read.env', status: 204, marker: { header: 'x-release', value: 'NEVER_EXECUTE_OR_LOG_SECRET' } } } },
     env: { module: 'scripts/environments.mjs' },
     prisma: { envFile: '.env.{env}' },
     bunny: { update: { staging: { inspect: ['node', '-e', 'NEVER_EXECUTE_OR_LOG_SECRET'], publish: ['node', '-e', ''], connect: ['node', '-e', ''], verify: ['node', '-e', ''] } } },
@@ -48,9 +49,11 @@ test('every public command can plan without writes, subprocesses or credential v
     if (command.startsWith('env ') || command.startsWith('prisma ')) args.push('--env', 'staging')
     if (command === 'bunny update') args.push('--env', 'staging')
     if (command === 'exec') args.push('--', 'node', '-e', 'NEVER_EXECUTE_OR_LOG_SECRET')
+    if (command === 'prepare') args.push('--profile', 'local')
     if (command === 'store run') args.push('--', 'lanes')
     if (command === 'android inspect') args.push('--artifact', 'never-built.apk')
     if (command === 'electron check-signing-identity') args.push('--identity', 'Example Company (TEAMID1234)')
+    if (command === 'esp32 ports') args.push('--port', 'COM1')
     if (command === 'esp32 check-size') args.push('--artifact', 'never-built.bin', '--partitions', 'never-read.csv')
     if (command === 'platformio') args.push('--', 'run', '-e', 'NEVER_EXECUTE_OR_LOG_SECRET')
     if (['expo run', 'expo build', 'expo submit'].includes(command)) args.push('--platform', 'android')

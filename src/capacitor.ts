@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { request } from 'node:https'
 import { isIP } from 'node:net'
-import { networkInterfaces } from 'node:os'
+import { requireLanAddress } from './network.js'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Failure, requireValue } from './runtime.js'
 import { vueBuild } from './vue.js'
@@ -60,13 +60,6 @@ export async function capacitorPrepare(ctx: Context) {
   await versions(ctx)
   await capacitorSync(ctx, 'sync', true)
 }
-/** The first non-internal private IPv4 address of this machine, for a phone on the same network. */
-function privateAddress(): string {
-  for (const addresses of Object.values(networkInterfaces())) for (const address of addresses ?? []) {
-    if (address.family === 'IPv4' && !address.internal && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/u.test(address.address)) return address.address
-  }
-  throw new Failure('No private IPv4 address was found for --host auto; pass --host <address>')
-}
 /** Builds the web app, syncs it and runs the native app on one device: `--device <id>` or, on Android, `--physical`. */
 export async function capacitorRun(ctx: Context) {
   const root = ctx.moduleRoot('capacitor'), config = ctx.section('capacitor'), targets = platforms(ctx)
@@ -96,7 +89,7 @@ export async function capacitorLive(ctx: Context) {
   // Capacitor asks which device to use unless exactly one exists.
   requireValue(ctx.interaction !== 'never' || ctx.flags.device, 'Pass --device with --non-interactive')
   const requested = ctx.string('host', live?.host ?? '127.0.0.1')
-  const host = requested === 'auto' ? privateAddress() : requested, port = Number(ctx.string('port', String(live?.port ?? 5173)))
+  const host = requested === 'auto' ? requireLanAddress('--host auto') : requested, port = Number(ctx.string('port', String(live?.port ?? 5173)))
   requireValue(Number.isInteger(port) && port > 0 && port < 65536 && /^[a-zA-Z0-9.-]+$/u.test(host), 'Invalid live-reload host/port')
   const https = ctx.boolean('https') || live?.https === true
   const local = host === 'localhost' || isIP(host) === 4 && /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/u.test(host)

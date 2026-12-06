@@ -1,8 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs'
-import { connect } from 'node:net'
+import { connect, isIPv4 } from 'node:net'
 import { setTimeout as pause } from 'node:timers/promises'
 import { parseEnv } from 'node:util'
 import { requireValue } from './runtime.js'
+import { requireLanAddress } from './network.js'
 import type { Context } from './context.js'
 import type { WaitTarget } from './types.js'
 
@@ -18,7 +19,8 @@ function targetUrl(ctx: Context, target: WaitTarget): string | undefined {
     }
     requireValue(url, `${target.variable} is not set${target.envFile ? ` in the environment or ${target.envFile}` : ''}`)
   }
-  return url
+  // `{lan-address}`: this machine's address on the local network, for a target a phone also has to reach.
+  return url?.includes('{lan-address}') ? url.replaceAll('{lan-address}', requireLanAddress('the wait target')) : url
 }
 function endpoint(ctx: Context, target: WaitTarget): { host: string; port: number } {
   const url = targetUrl(ctx, target)
@@ -52,10 +54,17 @@ function selectWaitTarget(ctx: Context) {
   return { name, target, seconds }
 }
 
+const localHost = (host: string) => host.toLowerCase() === 'localhost' || host === '::1' || (isIPv4(host) && host.startsWith('127.'))
+
 export async function waitTcp(ctx: Context) {
   const { name, target, seconds } = selectWaitTarget(ctx)
-  if (ctx.dryRun) { ctx.log(`[plan] Wait for TCP target ${name} (up to ${seconds}s)`); return }
+  if (ctx.dryRun) { ctx.log(`[plan] Wait for TCP target ${name} (up to ${seconds}s)${target.start ? ', starting it first when it is local and not answering' : ''}`); return }
   const { host, port } = endpoint(ctx, target), deadline = Date.now() + seconds * 1000
+  // A target on a remote host is never started. A local one is started only when nothing answers, so an existing server is left alone.
+  if (target.start && localHost(host) && !(await attempt(host, port))) {
+    await ctx.guard()
+    await ctx.run(target.start[0], target.start.slice(1), { cwd: ctx.root, label: `Start ${name}` })
+  }
   ctx.log(`[rds] Waiting for ${host}:${port} (up to ${seconds}s)`)
   while (!(await attempt(host, port))) {
     requireValue(Date.now() <= deadline, `${host}:${port} is not reachable.${target.hint ? ` ${target.hint}` : ''}`)

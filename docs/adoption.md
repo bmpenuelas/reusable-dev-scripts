@@ -120,6 +120,7 @@ Keep an acceptance record of commands and artifact checks, without credentials o
 | Hand-write `assetlinks.json` and `apple-app-site-association` | `rds app-links generate` / `check` |
 | Call `aapt` to read an APK's permissions | `rds android inspect --artifact <apk> --format json`, with your own rules on the output |
 | Check a Developer ID certificate before a macOS build | `rds electron check-signing-identity` |
+| Find the serial port a board's firmware output arrives on (native USB vs UART bridge) | `rds esp32 ports --port <flash port>` (`--native-port` to choose explicitly, `--format json` for scripts) |
 | Fail CI when firmware no longer fits its OTA slot | `rds esp32 check-size --artifact <bin> --partitions <csv> --min-free-bytes <n>` (`--format json` for the numbers) |
 | Apply D1 migrations or seed data to the local database | `rds cloudflare migrate-d1 --local` / `seed-d1` (`d1Database`, `d1Seed`) |
 | Generate or verify `worker-configuration.d.ts` | `rds cloudflare types [--check]` (`typesFile`) |

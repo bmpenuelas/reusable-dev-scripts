@@ -22,15 +22,16 @@
 | `vscode publish --bump` | Changes `package.json` and the npm lockfiles first and restores them if the publish fails before any registry accepted the version |
 | Hostinger and Cloudflare Pages setup | `setup-pages`/`hostinger setup` create or change provider resources and need `--yes`; `deploy` uploads the built files |
 | `hosting reset`, `drop`, `recreate` | Permanently delete the configured website, database, cron jobs and (unless `--keep-pages`) the Pages project. Only unprotected environments and exact `--confirm-host`/`--confirm-project` values are accepted; `--dry-run` and `--check` change nothing |
-| `wait tcp` | Opens TCP connections to the configured endpoint; it changes nothing |
+| `wait tcp` | Opens TCP connections to the configured endpoint. With `wait.targets.<name>.start`, it can run that argv command if a loopback target is down; starting in a protected environment uses the production guard |
 | `wait http` | Sends GET requests to the configured URL without credentials or redirects; whatever that endpoint does on GET happens |
-| `capacitor check-locales`, `app-links check`, `esp32 check-size`, `android inspect` | Read local files and report; `inspect` runs the SDK's `aapt2` on the APK |
+| `capacitor check-locales`, `app-links check`, `esp32 check-size`, `esp32 ports`, `android inspect` | Read local files and report; `inspect` runs the SDK's `aapt2` on the APK |
 | `capacitor register-locales` | Edits the Android manifest and locale config, the Xcode project file and Info.plist; it writes only when the complete result passes the check. Review the diff |
 | `app-links generate` | Writes the two local association files; refuses to overwrite declarations it does not manage. Publishing them is a separate step that changes which apps may open your links |
 | `electron check-signing-identity` | Lists the macOS keychain's code signing identities without printing them; signs nothing |
 | Swift bundle | Writes and signs an app bundle, ad-hoc unless an identity is configured |
 | `dev start` | Runs the configured processes until one exits; it cannot stop what a process spawns on its own |
 | `dev tabs` | Opens terminal windows that run the configured processes with your permissions; the processes outlive the command and are not stopped by it |
+| `prepare` and dev commands that select a prepare profile | Run the selected project argv steps and write successful input fingerprints under `.rds/state/`. Fingerprint inputs cannot resolve outside the config root |
 | `env generate` | Writes the files the project module returns, including secrets; keep them ignored by Git |
 | `bunny update` | Publishes the project's edge scripts and, on settings drift, connects its settings; refuses parked, missing and rule-drifted routes before writing; protected environments need `--allow-production` and their verification hooks. Every write is the project's own command, and rds makes no provider call |
 | `prisma migrate` | Changes the schema of the database named by the generated environment file; protected environments need `--allow-production` and the typed or `--confirm-host` host |
@@ -40,7 +41,7 @@
 
 ## Expo and EAS
 
-`expo export`, `prebuild`, `build`, `submit`, `update`, `versions` and release `run`s pass the production gate for a protected environment; `expo start` is refused there, and `expo export --check` writes only a scratch folder that it deletes. EAS Build uploads the project to Expo's servers and EAS Submit/Update publish to stores and installed apps: they are remote effects, so they need the same approval as any other release step. rds never reads, stores or logs EAS credentials (`eas login`, `EXPO_TOKEN`).
+`expo export`, `prebuild`, `build`, `submit`, `update`, `versions` and release `run`s pass the production gate for a protected environment; `expo start` is refused there, and `expo export --check` writes only a scratch folder that it deletes. `expo run`, `expo install` and `expo status` ask the Metro port of this machine (loopback only, read-only, two-second limit) which project it serves and send nothing else anywhere. EAS Build uploads the project to Expo's servers and EAS Submit/Update publish to stores and installed apps: they are remote effects, so they need the same approval as any other release step. rds never reads, stores or logs EAS credentials (`eas login`, `EXPO_TOKEN`).
 
 ## Protected environments
 

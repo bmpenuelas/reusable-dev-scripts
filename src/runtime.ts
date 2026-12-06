@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 import type { Invocation, Result, Runner } from './types.js'
 
-export class Failure extends Error { constructor(message: string, public exitCode = 1) { super(message) } }
+/** `output` is what a captured command printed (stdout then stderr), so a caller that hid it can show it when the command fails. */
+export class Failure extends Error { constructor(message: string, public exitCode = 1, public output?: string) { super(message) } }
 export function requireValue(condition: unknown, message: string): asserts condition { if (!condition) throw new Failure(message) }
 export function inside(root: string, path: string): string {
   const base = resolve(root), target = resolve(base, path), rel = relative(base, target)
@@ -110,7 +111,7 @@ export const runProcess: Runner = async (invocation) => {
     child.once('error', () => { cleanup(); reject(new Failure(`Cannot start ${invocation.label ?? 'command'}; check tool installation`)) })
     child.once('close', (code, signal) => {
       cleanup(); for (const flush of flushes) flush()
-      if (timedOut || oversized || signal || invocation.signal?.aborted || code === null || !successExitCodes.includes(code)) return reject(new Failure(`${invocation.label ?? 'Command'} ${timedOut ? 'timed out' : oversized ? 'exceeded output limit' : 'failed'}`, code || (signal ? 128 + (constants.signals[signal] || 1) : 1)))
+      if (timedOut || oversized || signal || invocation.signal?.aborted || code === null || !successExitCodes.includes(code)) return reject(new Failure(`${invocation.label ?? 'Command'} ${timedOut ? 'timed out' : oversized ? 'exceeded output limit' : 'failed'}`, code || (signal ? 128 + (constants.signals[signal] || 1) : 1), invocation.capture ? Buffer.concat([...chunks[0]!, ...chunks[1]!]).toString('utf8') : undefined))
       resolveResult({ stdout: Buffer.concat(chunks[0]!).toString('utf8'), stderr: Buffer.concat(chunks[1]!).toString('utf8') })
     })
   })

@@ -9,6 +9,7 @@ import { capacitorSync, capacitorOpen, capacitorPrepare, capacitorLive, capacito
 import { versions } from './versions.js'
 import { capacitorAssets, locales } from './images.js'
 import { androidBuild, androidInstall, androidStartAdb } from './android.js'
+import { requireLanAddress } from './network.js'
 import { screenshots } from './screenshots.js'
 import { store } from './store.js'
 import { vscode, browserPackage } from './extensions.js'
@@ -19,6 +20,7 @@ import { electron, swift } from './desktop.js'
 import { installSkill } from './skill.js'
 import { devStart, devTabs } from './dev.js'
 import { waitHttp, waitTcp } from './wait.js'
+import { prepareRun } from './prepare.js'
 import { env } from './env.js'
 import { prisma } from './prisma.js'
 import { platformio } from './platformio.js'
@@ -27,6 +29,7 @@ import { appLinks } from './app-links.js'
 import { checkLocaleRegistration, registerLocales } from './locale-registration.js'
 import { androidInspect } from './apk.js'
 import { firmwareSize } from './firmware-size.js'
+import { esp32Ports } from './serial-ports.js'
 import { vendor } from './vendor.js'
 import { bunnyUpdate } from './bunny-update.js'
 import type { Flags, Runner } from './types.js'
@@ -35,8 +38,8 @@ type OptionKind = 'boolean' | 'string'
 const globalOptions: Record<string, OptionKind> = { cwd: 'string', config: 'string', env: 'string', 'dry-run': 'boolean', 'allow-production': 'boolean', banner: 'boolean', 'no-banner': 'boolean', interactive: 'boolean', 'non-interactive': 'boolean', help: 'boolean' }
 const options: Record<string, OptionKind> = Object.fromEntries([
   ...['version-id', 'deployment-id', 'build-id'].map(key => [key, 'string'] as const),
-  ...['platform', 'mode', 'bump', 'host', 'port', 'configuration', 'format', 'device', 'artifact', 'action', 'output', 'input', 'name', 'scope', 'version-code', 'text', 'only', 'track', 'status', 'groups', 'registry', 'arch', 'profile', 'target', 'branch', 'timeout', 'with', 'confirm-host', 'confirm-project', 'secrets-file', 'group', 'assets', 'locales', 'scenes', 'hostinger-target', 'pages-target', 'staple', 'kind', 'identity', 'partitions', 'slot', 'min-free-bytes', 'provider', 'channel', 'message'].map(key => [key, 'string'] as const),
-  ...['open', 'skip-build', 'skip-typecheck', 'check', 'bump-build', 'https', 'skip-sync', 'clean', 'reveal', 'physical', 'replace', 'force', 'guided', 'strict', 'all-locales', 'include-changelogs', 'testflight-only', 'no-dependencies', 'unsigned', 'preflight', 'yes', 'resume', 'keep-pages', 'local', 'reuse-server', 'dev-client', 'clear', 'latest', 'source-maps'].map(key => [key, 'boolean'] as const),
+  ...['platform', 'mode', 'bump', 'host', 'port', 'configuration', 'format', 'device', 'artifact', 'action', 'output', 'input', 'name', 'scope', 'version-code', 'text', 'only', 'track', 'status', 'groups', 'registry', 'arch', 'profile', 'target', 'branch', 'timeout', 'with', 'confirm-host', 'confirm-project', 'secrets-file', 'group', 'assets', 'locales', 'scenes', 'hostinger-target', 'pages-target', 'staple', 'kind', 'identity', 'partitions', 'slot', 'min-free-bytes', 'native-port', 'provider', 'channel', 'message'].map(key => [key, 'string'] as const),
+  ...['open', 'skip-build', 'skip-typecheck', 'check', 'bump-build', 'https', 'skip-sync', 'clean', 'reveal', 'physical', 'replace', 'force', 'guided', 'strict', 'all-locales', 'include-changelogs', 'testflight-only', 'no-dependencies', 'unsigned', 'preflight', 'yes', 'resume', 'keep-pages', 'local', 'reuse-server', 'dev-client', 'clear', 'latest', 'source-maps', 'launch', 'skip-prepare', 'if-changed', 'no-auto', 'no-bundler'].map(key => [key, 'boolean'] as const),
   ...Object.entries(globalOptions)
 ])
 export const commands: Record<string, string[]> = {
@@ -45,8 +48,10 @@ export const commands: Record<string, string[]> = {
   'vue build': ['mode', 'skip-typecheck'],
   'expo start': ['platform', 'host', 'port', 'dev-client', 'clear'],
   'expo export': ['platform', 'output', 'check', 'configuration', 'source-maps', 'clear'],
-  'expo prebuild': ['platform', 'clean'],
-  'expo run': ['platform', 'device', 'configuration', 'clean'],
+  'expo prebuild': ['platform', 'clean', 'if-changed'],
+  'expo run': ['platform', 'device', 'configuration', 'clean', 'port', 'no-bundler'],
+  'expo status': ['port', 'check'],
+  'expo install': ['platform', 'device', 'physical', 'configuration', 'kind', 'clean', 'replace', 'launch'],
   'expo build': ['platform', 'provider', 'profile', 'local', 'output', 'format', 'configuration', 'kind', 'clean', 'reveal'],
   'expo submit': ['platform', 'profile', 'artifact', 'latest'],
   'expo update': ['platform', 'channel', 'message'],
@@ -68,7 +73,8 @@ export const commands: Record<string, string[]> = {
   'android build': ['configuration', 'format', 'kind', 'clean', 'reveal'],
   'android start-adb': [],
   'android inspect': ['artifact', 'format'],
-  'android install': ['device', 'physical', 'artifact', 'replace'],
+  'android install': ['device', 'physical', 'artifact', 'replace', 'launch'],
+  'net address': [],
   'store scaffold': [], 'store check': ['platform', 'scope', 'strict', 'all-locales'],
   'store changelog': ['version-code', 'text', 'force'], 'store export': ['platform', 'output', 'format'],
   'store upload-listing': ['platform', 'only', 'include-changelogs', 'all-locales'],
@@ -79,6 +85,7 @@ export const commands: Record<string, string[]> = {
   'electron notarize': ['artifact', 'staple', 'profile', 'preflight'],
   'electron check-signing-identity': ['identity'],
   'esp32 check-size': ['artifact', 'partitions', 'slot', 'min-free-bytes', 'format'],
+  'esp32 ports': ['port', 'native-port', 'no-auto', 'timeout', 'format'],
   'app-links generate': [], 'app-links check': [],
   'vendor update': ['only'], 'vendor install': ['only'], 'vendor lock': ['only'], 'vendor check': [],
   'swift icons': [], 'swift bundle': ['open'],
@@ -92,7 +99,7 @@ export const commands: Record<string, string[]> = {
   'cloudflare deploy-worker': ['target', 'yes'], 'cloudflare migrate-d1': ['target', 'yes', 'local'], 'cloudflare seed-d1': ['target'], 'cloudflare backup-d1': ['target', 'output', 'force'], 'cloudflare types': ['target', 'check'], 'cloudflare check-worker': ['target'], 'cloudflare deploy-pages': ['target', 'branch'], 'cloudflare push-secrets': ['target', 'secrets-file', 'yes', 'group'],
   'browser package': ['output'],
   'bunny update': [],
-  'dev start': ['with'], 'dev tabs': ['with'], 'wait tcp': ['target', 'timeout'], 'wait http': ['target', 'timeout'],
+  prepare: ['profile'], 'dev start': ['with', 'skip-prepare'], 'dev tabs': ['with', 'skip-prepare'], 'wait tcp': ['target', 'timeout'], 'wait http': ['target', 'timeout'],
   'env template': [], 'env validate': [], 'env generate': [], 'env check': [],
   'prisma migrate': ['confirm-host'], 'prisma status': [],
   'media list': ['platform', 'assets'], 'media scaffold': ['platform', 'assets', 'force'], 'media capture': ['locales', 'scenes'],
@@ -104,8 +111,11 @@ const passthroughCommands = ['exec', 'platformio', 'vue build', 'android build',
 const describedHelp: Record<string, string> = {
   'expo start': 'Start the Metro dev server for the selected environment (never a protected one). --platform opens one platform, --dev-client targets a development build instead of Expo Go, --host lan|tunnel|localhost.',
   'expo export': 'Export the static web site and/or native bundles to expo.export.output (default dist), then run expo.export.afterExport. --platform android,ios,web or all. --check bundles into a scratch folder and deletes it: a compile check that needs no device and changes no output.',
-  'expo prebuild': 'Generate ios/ and android/ from the app config (managed workflow only). CocoaPods are installed only on macOS. --clean regenerates from scratch.',
-  'expo run': 'Build, install and launch the app on one device or simulator with the local toolchain. --device <name> is required with --non-interactive; --configuration release builds the release variant.',
+  'expo prebuild': 'Generate ios/ and android/ from the app config (managed workflow only). CocoaPods are installed only on macOS. --clean regenerates from scratch. --if-changed skips a platform whose native folder exists and whose inputs (app config, app.json, package.json, plugins/, expo.prebuildInputs) are what the last successful prebuild saw.',
+  'expo run': 'Build, install and launch the app on one device or simulator with the local toolchain. --device <name> is required with --non-interactive; --configuration release builds the release variant. A Metro server of this app that already answers on the Metro port (for example from rds dev start) is used instead of starting a second one (expo run --no-bundler; Expo can attach to port 8081 only); --no-bundler forces that, --port sets the port of a server it starts.',
+  'expo status': 'Report whether a Metro dev server answers on the Metro port (--port, expo.start.port or 8081) and which project it serves. --check fails unless it is for this app.',
+  'expo install': 'Build an APK with the local toolchain and install it on a connected Android device: prebuild (managed workflow), Gradle, then adb install with verification. --physical or --device <id> selects the device when several are connected, --replace removes the installed app and its data first, --launch starts it. --configuration debug (default) loads JavaScript from Metro; release embeds the bundle. Needs android.appId or android.appIdByEnv for --replace and --launch.',
+  'net address': 'Print the private IPv4 address of this machine on the local network (real adapters before WSL/Hyper-V/Docker/VPN ones; override with RDS_LAN_ADDRESS). The same value fills {lan-address} in expo.environment, capacitor environment values and wait target URLs.',
   'expo build': 'Release build for one --platform. --provider local (default, or expo.build.provider): prebuild, then the Gradle build in <root>/android with the android build options; local iOS builds go through rds store. --provider eas: EAS Build with the environment\'s profile (expo.eas.buildProfiles or the environment name), --local builds on this machine.',
   'expo submit': 'Upload a build to the store with EAS Submit: --artifact <file> or --latest, using expo.eas.submitProfiles (default the environment name).',
   'expo update': 'Publish an over-the-air update with EAS Update to the environment\'s channel (expo.eas.channels or --channel). Requires --message.',
@@ -117,6 +127,7 @@ const describedHelp: Record<string, string> = {
   'capacitor register-locales': 'Update the Android locale list and manifest, Xcode localizations and CFBundleLocalizations (from the bundleLocalizations of a target that sets it). Writes nothing unless the result passes check-locales.',
   'android inspect': 'Read package, version, SDK levels and permissions from an APK with aapt2. --format text (default) or json.',
   'electron check-signing-identity': 'Check on macOS that the Developer ID Application identity named by --identity or CSC_NAME is installed. Signs nothing.',
+  'esp32 ports': 'List the USB serial ports (native Espressif USB vs USB-UART bridge), or with --port <flash port> and/or --native-port <port> print the port the firmware output arrives on: a UART bridge waits up to --timeout seconds (default 30) for exactly one native port, --no-auto keeps --port as given. --format text (default) or json.',
   'esp32 check-size': 'Compare a built ESP32 binary with its app partitions: --artifact <firmware.bin> --partitions <partitions.csv>, optionally --slot <name> and --min-free-bytes <n>. --format text (default) or json.',
   'bunny update': 'Routine update of a live Bunny route for --env <name>. Reads the route first (the inspect step), refuses a parked or unprovisioned route and rule drift, publishes, connects settings only on drift, then verifies. The steps are bunny.update.<env> in the configuration; rds runs no provider call itself. Production needs --allow-production.',
   'app-links generate': 'Write assetlinks.json and apple-app-site-association from the appLinks configuration. Deploys nothing.',
@@ -125,6 +136,9 @@ const describedHelp: Record<string, string> = {
   'vendor install': 'Download missing or changed files and refuse any content that differs from the lock. Never changes the lock.',
   'vendor lock': 'Pin single files that are already on disk, without downloading. Archives and release assets need vendor update.',
   'vendor check': 'Offline: compare the vendored files with the lock file and report every difference.',
+  prepare: 'Run one profile of the configured prepare steps in order (steps in a nested group run together), so the project commands start from a current local system. A step with inputs or creates is skipped while its inputs are unchanged since its last successful run. Output is shown only for a failing step unless the step is verbose.',
+  'dev start': 'Run the prepare profile named by dev.prepare (unless --skip-prepare), then start the configured processes together until one ends.',
+  'wait tcp': 'Wait for a configured TCP target. Run its optional start command only when a loopback target is not answering; starting in a protected environment requires --allow-production.',
   'wait http': 'Wait for an exact HTTP status and optional response-header marker from a configured wait target. Does not follow redirects.',
   'hostinger status': 'Read the latest or specified Node.js build for the selected site, without checking application health.',
   'cloudflare status': 'Read active Worker traffic or the selected Pages branch deployment, without checking application health.',
@@ -163,7 +177,7 @@ export function parse(argv: string[]) {
 export function help(key = ''): string {
   if (Object.hasOwn(describedHelp, key)) return `rds ${key}\nOptions: ${[...Object.keys(globalOptions), ...commands[key]!].map(x => `--${x}${options[x] === 'string' ? ' <value>' : ''}`).join(' ')}\n${describedHelp[key]}\n`
   if (key.startsWith('hosting ') && commands[key]) return `rds ${key}\nOptions: ${[...Object.keys(globalOptions), ...commands[key]!].map(x => `--${x}${options[x] === 'string' ? ' <value>' : ''}`).join(' ')}\n${key === 'hosting reset' ? 'Permanently delete and recreate' : key === 'hosting drop' ? 'Permanently delete (the database is always discarded)' : 'Continue the drop journal and recreate'} the exact hosted resources. Protected environments are forbidden. Temporary domains change automatically. Consumer deployment remains separate.\n`
-  if (key && commands[key]) return `rds ${key}\nOptions: ${[...Object.keys(globalOptions), ...commands[key]!].map(x => `--${x}${options[x] === 'string' ? ' <value>' : ''}`).join(' ')}\n${passthroughCommands.includes(key) ? 'Pass literal tool arguments after --.\n' : ''}${['capacitor sync', 'capacitor copy', 'capacitor prepare'].includes(key) ? 'capacitor.afterBuild runs after each web build, before native sync/copy; --skip-build skips it.\n' : ''}${['capacitor versions', 'capacitor prepare', 'vscode publish'].includes(key) ? '--bump updates the owning package and its existing npm workspace lockfile entry without running npm lifecycle scripts or changing Git.\n' : ''}${['capacitor assets', 'electron assets'].includes(key) ? 'assets.copies paths are relative to the module root; sources stay inside it, destinations may be anywhere inside the config root.\n' : ''}${key === 'android build' ? '--reveal is best-effort; file-manager failure only warns after a verified build.\n' : ''}${key === 'android install' ? 'android.appId must match the APK application ID, including any debug suffix. --replace deletes only that configured package and its data.\n' : ''}${key === 'electron notarize' ? 'A ZIP cannot be stapled: --staple names the .app inside it. --artifact/--staple may use * in the last path segment if it matches exactly one item. Profile: --profile, APPLE_NOTARY_PROFILE, then electron.notaryProfile.\n' : ''}${key === 'store upload-build' ? 'store.hooks.afterBuildUpload runs only after the store accepted the build.\n' : ''}`
+  if (key && commands[key]) return `rds ${key}\nOptions: ${[...Object.keys(globalOptions), ...commands[key]!].map(x => `--${x}${options[x] === 'string' ? ' <value>' : ''}`).join(' ')}\n${passthroughCommands.includes(key) ? 'Pass literal tool arguments after --.\n' : ''}${['capacitor sync', 'capacitor copy', 'capacitor prepare'].includes(key) ? 'capacitor.afterBuild runs after each web build, before native sync/copy; --skip-build skips it.\n' : ''}${['capacitor versions', 'capacitor prepare', 'vscode publish'].includes(key) ? '--bump updates the owning package and its existing npm workspace lockfile entry without running npm lifecycle scripts or changing Git.\n' : ''}${['capacitor assets', 'electron assets'].includes(key) ? 'assets.copies paths are relative to the module root; sources stay inside it, destinations may be anywhere inside the config root.\n' : ''}${key === 'android build' ? '--reveal is best-effort; file-manager failure only warns after a verified build.\n' : ''}${key === 'android install' ? 'android.appId (or android.appIdByEnv for the selected environment) must match the APK application ID, including any debug suffix. --replace deletes only that configured package and its data. --launch starts the app after verification.\n' : ''}${key === 'electron notarize' ? 'A ZIP cannot be stapled: --staple names the .app inside it. --artifact/--staple may use * in the last path segment if it matches exactly one item. Profile: --profile, APPLE_NOTARY_PROFILE, then electron.notaryProfile.\n' : ''}${key === 'store upload-build' ? 'store.hooks.afterBuildUpload runs only after the store accepted the build.\n' : ''}`
   return `rds — type-specific development and release scripts\n\n${Object.keys(commands).map(x => `  rds ${x}`).join('\n')}\n\nGlobal: --cwd <directory> --config <file> --env <name> --dry-run --allow-production --banner --no-banner --non-interactive --interactive\n--non-interactive (or RDS_NON_INTERACTIVE=1) does not wait for input; the confirmations rds checks still need their flags, such as --yes.\nTools run through exec, platformio or project hooks are not checked and may answer their own questions, often yes.\n--interactive asks where a missing confirmation flag would otherwise fail.\nResult banners default to on; configure output.banners or RDS_BANNERS=0|1.\nUse rds <module> <command> --help for options. Dry-run redacts argv and secret values.\n`
 }
 export async function main(argv: string[], runner?: Runner, log: (message: string) => void = console.log, onContext?: (ctx: Context) => void): Promise<Context | undefined> {
@@ -212,9 +226,10 @@ export async function main(argv: string[], runner?: Runner, log: (message: strin
         await androidInspect(ctx, log)
       } else await androidInstall(ctx)
       break
+    case 'net': log(requireLanAddress('net address')); break
     case 'esp32':
       if (log === console.log && flags.format === 'json') ctx.log = message => console.error(message)
-      await firmwareSize(ctx, log); break
+      await (action === 'ports' ? esp32Ports(ctx, log) : firmwareSize(ctx, log)); break
     case 'app-links': await appLinks(ctx, action === 'check'); break
     case 'vendor': await vendor(ctx, action!); break
     case 'store': requireValue(!flags.format || flags.format === 'csv', 'Only CSV store export is implemented'); await store(ctx, action!, forwarded); break
@@ -226,6 +241,7 @@ export async function main(argv: string[], runner?: Runner, log: (message: strin
     case 'hostinger': await hostinger(ctx, action!); break
     case 'browser': await browserPackage(ctx); break
     case 'bunny': await bunnyUpdate(ctx); break
+    case 'prepare': await prepareRun(ctx); break
     case 'dev': if (action === 'tabs') await devTabs(ctx); else await devStart(ctx); break
     case 'wait': if (action === 'http') await waitHttp(ctx); else await waitTcp(ctx); break
     case 'env': await env(ctx, action!); break

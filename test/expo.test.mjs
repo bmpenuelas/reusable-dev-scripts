@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { readFile, readdir, stat } from 'node:fs/promises'
+import { basename, dirname, join } from 'node:path'
 import { validateConfig } from '../dist/config.js'
 import { commands, main } from '../dist/cli.js'
-import { expoBuild, expoCheck, expoExport, expoPrebuild, expoRun, expoStart, expoSubmit, expoUpdate, expoVersions, syncAppJson } from '../dist/expo.js'
+import { expoBuild, expoCheck, expoExport, expoPrebuild, expoRun, expoStart, expoStatus, expoSubmit, expoUpdate, expoVersions, syncAppJson } from '../dist/expo.js'
 import { Context } from '../dist/context.js'
 import { fixture } from './helpers.mjs'
 
@@ -18,7 +18,7 @@ const args = (f, name) => tool(f, name).map(step => step.args)
 test('the expo section is validated strictly', () => {
   const full = base({
     platforms: ['android', 'ios', 'web'], environmentByPlatform: { web: { APP_TARGET: 'web' } }, prepare: [['node', 'prepare.mjs']], prepareByEnv: { production: [['node', 'gate.mjs']] },
-    workflow: 'managed', packageJson: 'app/package.json', start: { port: 8081, host: 'lan', devClient: true }, export: { output: 'dist', afterExport: [['node', 'headers.mjs', '{output}']] },
+    workflow: 'managed', prebuildInputs: ['app/.env.{env}'], packageJson: 'app/package.json', start: { port: 8081, host: 'lan', devClient: true }, export: { output: 'dist', afterExport: [['node', 'headers.mjs', '{output}']] },
     build: { provider: 'eas' }, eas: { buildProfiles: { production: 'store' }, submitProfiles: { production: 'store' }, channels: { staging: 'preview' } }, assets: { source: 'icon.svg', outputs: [{ path: 'assets/icon.png', width: 1024 }] },
   })
   assert.equal(validateConfig(full).expo.workflow, 'managed')
@@ -27,6 +27,7 @@ test('the expo section is validated strictly', () => {
     [{ start: { host: 'everywhere' } }, /expo.start.host/], [{ start: { port: 70000 } }, /expo.start.port/], [{ build: { provider: 'cloud' } }, /provider/],
     [{ eas: { channels: { staging: 'has space' } } }, /expo.eas.channels/], [{ environment: { 'BAD-NAME': 'x' } }, /variable names/], [{ export: { afterExport: 'node x' } }, /argv/],
     [{ surprise: true }, /Unknown expo field/], [{ environmentByPlatform: { desktop: {} } }, /Unknown expo.environmentByPlatform field/],
+    [{ prebuildInputs: 'app.json' }, /expo.prebuildInputs must be an array of non-empty paths/], [{ prebuildInputs: [''] }, /expo.prebuildInputs/],
   ]) assert.throws(() => validateConfig(base(expo)), message)
 })
 
@@ -53,9 +54,18 @@ test('export --check bundles every platform into a scratch folder, removes it an
   await expoExport(f.ctx)
   const [run] = tool(f, 'expo')
   assert.deepEqual(run.args.filter(arg => ['android', 'ios', 'web'].includes(arg)), ['android', 'ios', 'web'])
-  assert.equal(run.args[run.args.indexOf('--output-dir') + 1], join(f.root, 'app', '.expo', 'rds-export-check'))
+  const scratch = run.args[run.args.indexOf('--output-dir') + 1]
+  assert.equal(dirname(scratch), join(f.root, 'app', '.expo'))
+  assert.match(basename(scratch), /^rds-export-check-.+/u)
   assert.equal(tool(f, 'node').length, 0)
-  await assert.rejects(readFile(join(f.root, 'app/.expo/rds-export-check/old.js')), /ENOENT/)
+  await assert.rejects(stat(scratch), /ENOENT/)
+  assert.equal(await readFile(join(f.root, 'app/.expo/rds-export-check/old.js'), 'utf8'), 'x')
+  f.ctx.runner = async () => { throw new Error('simulated tool failure') }
+  await assert.rejects(expoExport(f.ctx), /simulated tool failure/)
+  assert.deepEqual(await readdir(dirname(scratch)), ['rds-export-check'], 'failure only removes its own scratch directory')
+  const plan = await fixture(base(), { check: true, 'dry-run': true })
+  await expoExport(plan.ctx)
+  await assert.rejects(stat(join(plan.root, 'app/.expo')), /ENOENT/)
   await assert.rejects(expoExport((await fixture(base(), { check: true, output: 'x' })).ctx), /--check writes no output/)
   await assert.rejects(expoExport((await fixture(base({ platforms: ['android', 'ios'] }), { platform: 'web', 'dry-run': true })).ctx), /--platform must be android, ios, all/)
 })
@@ -97,6 +107,71 @@ test('run targets one device and maps the release configuration per platform', a
   await assert.rejects(expoRun((await fixture(base(), { 'dry-run': true })).ctx), /needs one --platform/)
   await assert.rejects(expoRun((await fixture(base(), { platform: 'web', 'dry-run': true })).ctx), /--platform must be android, ios/)
   await assert.rejects(expoRun((await fixture(base(), { platform: 'android', 'non-interactive': true, 'dry-run': true })).ctx), /--device <name> with --non-interactive/)
+})
+
+test('run attaches to a Metro server of this app that already runs, and leaves any other alone', async () => {
+  const flags = { platform: 'android', device: 'Pixel_9', 'dry-run': true }
+  const f = await fixture(base(), flags)
+  const asked = []
+  await expoRun(f.ctx, async port => { asked.push(port); return { running: true, projectRoot: join(f.root, 'app') } })
+  assert.deepEqual(asked, [8081])
+  assert.deepEqual(args(f, 'expo')[0], ['run:android', '--device', 'Pixel_9', '--no-bundler'])
+  assert.ok(f.messages.some(line => /Metro for this app is running on port 8081; using it/u.test(line)))
+
+  const foreign = await fixture(base(), flags)
+  await expoRun(foreign.ctx, async () => ({ running: true, projectRoot: join(foreign.root, 'another-app') }))
+  assert.deepEqual(args(foreign, 'expo')[0], ['run:android', '--device', 'Pixel_9'], 'another app\'s server is not attached to')
+  assert.ok(foreign.messages.some(line => /not for this app; Expo will offer another port/u.test(line)))
+
+  const unnamed = await fixture(base(), flags)
+  await expoRun(unnamed.ctx, async () => ({ running: true }))
+  assert.ok(!args(unnamed, 'expo')[0].includes('--no-bundler'), 'a server that names no project is not assumed to be this app')
+
+  const idle = await fixture(base(), flags)
+  await expoRun(idle.ctx, async () => ({ running: false }))
+  assert.deepEqual(args(idle, 'expo')[0], ['run:android', '--device', 'Pixel_9'])
+})
+
+test('run asks no server in a dry run and passes the Metro port only when it starts the server', async () => {
+  const flags = { platform: 'android', device: 'Pixel_9', 'dry-run': true }
+  const quiet = await fixture(base({ start: { port: 8082 } }), flags)
+  await expoRun(quiet.ctx)
+  assert.deepEqual(args(quiet, 'expo')[0], ['run:android', '--device', 'Pixel_9', '--port', '8082'], 'run and start agree on the configured port')
+  const flagged = await fixture(base(), { ...flags, port: '8090' })
+  await expoRun(flagged.ctx)
+  assert.deepEqual(args(flagged, 'expo')[0].slice(-2), ['--port', '8090'])
+  await assert.rejects(expoRun((await fixture(base(), { ...flags, port: '99999' })).ctx), /Invalid --port/)
+})
+
+test('run --no-bundler attaches without asking, only to port 8081', async () => {
+  const f = await fixture(base(), { platform: 'android', device: 'Pixel_9', 'no-bundler': true, 'dry-run': true })
+  await expoRun(f.ctx, async () => { throw new Error('the server must not be asked when --no-bundler says so') })
+  assert.deepEqual(args(f, 'expo')[0], ['run:android', '--device', 'Pixel_9', '--no-bundler'])
+  await assert.rejects(expoRun((await fixture(base(), { platform: 'android', device: 'x', 'no-bundler': true, port: '8082', 'dry-run': true })).ctx), /cannot attach to port 8082/)
+  await assert.rejects(expoRun((await fixture(base({ start: { port: 8082 } }), { platform: 'android', device: 'x', 'no-bundler': true, 'dry-run': true })).ctx), /cannot attach to port 8082/)
+})
+
+test('run explains a Metro server of this app on a port Expo cannot attach to', async () => {
+  const f = await fixture(base({ start: { port: 8082 } }), { platform: 'android', device: 'Pixel_9', 'dry-run': true })
+  await assert.rejects(expoRun(f.ctx, async () => ({ running: true, projectRoot: join(f.root, 'app') })), /only on port 8081: stop it and start it on 8081/)
+  assert.equal(f.ctx.plan.length, 0, 'nothing was started')
+})
+
+test('status reports the Metro server and --check fails unless it is this app\'s', async () => {
+  const f = await fixture(base(), { 'dry-run': true })
+  await expoStatus(f.ctx)
+  assert.ok(f.messages.some(line => /Would ask whether a Metro dev server answers on port 8081/u.test(line)))
+
+  const mine = await fixture(base(), { check: true })
+  await expoStatus(mine.ctx, async () => ({ running: true, projectRoot: join(mine.root, 'app') }))
+  assert.ok(mine.messages.some(line => /Metro for this app is running on port 8081/u.test(line)))
+  await assert.rejects(expoStatus((await fixture(base(), { check: true })).ctx, async () => ({ running: false })), /No Metro dev server answers on port 8081/)
+  const other = await fixture(base(), { check: true, port: '8082' })
+  await assert.rejects(expoStatus(other.ctx, async () => ({ running: true, projectRoot: join(other.root, 'elsewhere') })), /Port 8082 is held by a Metro dev server for .*elsewhere/)
+
+  const plain = await fixture(base(), {})
+  await expoStatus(plain.ctx, async () => ({ running: false }))
+  assert.ok(plain.messages.some(line => /No Metro dev server answers/u.test(line)), 'without --check the answer is information, not a failure')
 })
 
 test('build uses EAS profiles per environment, or prebuild + Gradle locally', async () => {

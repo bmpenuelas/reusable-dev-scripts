@@ -15,18 +15,23 @@ The CLI separates workflows by project kind. A change for a Swift bundle should 
 | [src/interaction.ts](../src/interaction.ts) | Non-interactive and interactive modes, `rds`'s own questions and approvals |
 | [src/capacitor.ts](../src/capacitor.ts) / [src/android.ts](../src/android.ts) | Native workflow mechanics |
 | [src/expo.ts](../src/expo.ts) | Expo/React Native: dev server, web and native exports, prebuild, device runs, local or EAS builds, EAS submit and update, app.json versions, assets |
+| [src/metro.ts](../src/metro.ts) | Metro detection for `expo run`, `expo install` and `expo status`: a read-only `/status` probe of the loopback addresses that names the project served, and project-root comparison; injectable probe for tests |
 | [src/versions.ts](../src/versions.ts) | Version preflight and monotonic native numbering |
 | [src/images.ts](../src/images.ts) / [src/screenshots.ts](../src/screenshots.ts) | Normalized assets, locale outputs, capture and resizing |
 | [src/locale-registration.ts](../src/locale-registration.ts) / [src/pbxproj.ts](../src/pbxproj.ts) | Read-only locale declaration checks, and verified, position-preserving Android/Xcode registration |
 | [src/archive.ts](../src/archive.ts) | Zip and tar.gz reading that refuses links, unsafe paths and oversized archives; nothing is written there |
 | [src/vendor.ts](../src/vendor.ts) | HTTPS downloads pinned by a SHA-256 lock file, with a size limit and redirect rules |
 | [src/app-links.ts](../src/app-links.ts) | Association files from explicit identities, with refusal to drop unmanaged declarations |
+| [src/serial-ports.ts](../src/serial-ports.ts) | `esp32 ports`: USB serial port listing, native/bridge classification and the choice of the firmware output port; read-only, injectable machine for tests |
 | [src/apk.ts](../src/apk.ts) / [src/signing.ts](../src/signing.ts) / [src/firmware-size.ts](../src/firmware-size.ts) | Read-only artifact, keychain identity and firmware budget checks; policy stays with the consumer |
 | [src/store.ts](../src/store.ts) / [support/store](../support/store/) | Metadata checks, locked shared Fastlane lanes and Ruby invocation |
 | [src/desktop.ts](../src/desktop.ts) | Separate Electron and Swift operations |
 | [src/extensions.ts](../src/extensions.ts) / [src/cloudflare.ts](../src/cloudflare.ts) | Extension publication and explicit deployment targets |
 | [src/cloudflare-releases.ts](../src/cloudflare-releases.ts) | Scoped deployment reads and transitions, and SELECT-only D1 migration inspection |
-| [src/dev.ts](../src/dev.ts) / [src/wait.ts](../src/wait.ts) | Concurrent prefixed dev processes and TCP/HTTP readiness waits |
+| [src/dev.ts](../src/dev.ts) / [src/wait.ts](../src/wait.ts) | Concurrent prefixed dev processes and TCP/HTTP readiness waits (a local target can be started first) |
+| [src/prepare.ts](../src/prepare.ts) | Ordered, partly parallel preparation profiles with skip-when-unchanged fingerprints (also used by `expo prebuild --if-changed`) |
+| [src/stale.ts](../src/stale.ts) | Startup check for stale builds in source checkouts; warns and can rebuild before a live command |
+| [src/network.ts](../src/network.ts) | LAN address detection behind `net address`, `{lan-address}` and `--host auto` |
 | [src/bunny-update.ts](../src/bunny-update.ts) | Ordered routine update of a Bunny route from the project's steps: read, refuse, publish, conditional connect, verify |
 | [src/env.ts](../src/env.ts) / [src/prisma.ts](../src/prisma.ts) | Per-environment file lifecycle around a project module, and Prisma migrations from a generated file |
 | `test/` (repository checkout) | Synthetic consumer fixtures and regression tests |
@@ -73,6 +78,7 @@ Relevant external interfaces:
 4. If private material was previously committed, inspect Git history before making a remote public. Removing a working-tree file does not erase history; coordinate any history rewrite with collaborators instead of doing it silently.
 5. Confirm the intended package name and hosting metadata. The project uses the [MIT license](../LICENSE); preserve its notice when distributing the package. Verify registry availability and publish permissions before announcing a release; documenting npm installation is not evidence that publication has happened.
 6. Build the versioned tarball with `npm pack`, inspect its contents, and install it in an isolated consumer. Commit lockfile/config changes as appropriate; `rds` never commits or publishes the toolkit for you.
+7. When authorized to publish, run `npm publish ./reusable-dev-scripts-<version>.tgz` with the inspected tarball from the release commit. The manifest targets the public npm registry. Verify the published version with `npm view reusable-dev-scripts@<version> version` before announcing it. A Git push alone does not publish to npm.
 
 Keep machine-specific paths and credentials in ignored local files or CI secret stores. Public fixtures and examples must use synthetic names and relative paths.
 

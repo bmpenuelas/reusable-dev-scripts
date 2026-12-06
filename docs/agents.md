@@ -24,6 +24,7 @@ Do not invent missing flags, turn plain strings into executable shell commands, 
 - Identify build prerequisites, post-processing, version/lockfile ownership, native resource registration, authorization gates, and retry semantics.
 - Inventory every family, not only builds: dev-server launchers, readiness waits, environment-file generators, migrations, notarization, store listing checks and uploads, deployment scripts, native-project patchers (language registration), icon copy steps, app-link association files, checks on built APKs, signing identities or firmware sizes, local D1 migration/seed/types scripts for Workers, and scripts that download vendored scripts or binaries (`vendor`).
 - Identify credential sources by **variable/file names only**. Do not print, copy, commit, or request secret contents in a normal report.
+- For Expo, check whether native folders are generated or committed and keep app variants, EAS profiles and credentials project-owned. For local startup, use `prepare` only for explicit reusable prerequisites and `wait tcp` `start` only for a loopback service; review both as commands with side effects, not readiness checks.
 
 ### Propose the smallest change
 

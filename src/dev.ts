@@ -1,6 +1,7 @@
 import { Failure, inside, requireValue } from './runtime.js'
 import type { Context } from './context.js'
 import { realTabHost, tabLaunches, type TabHost } from './tabs.js'
+import { prepareRun } from './prepare.js'
 
 const colors = [36, 35, 33, 32, 34, 31]
 type Outcome = { failure?: unknown }
@@ -16,10 +17,17 @@ export function selectedProcesses(ctx: Context) {
   return chosen
 }
 
+/** The `dev.prepare` profile runs before any process starts, so none of them starts from an outdated system. */
+async function devPrepare(ctx: Context) {
+  const profile = ctx.section('dev').prepare
+  if (profile && !ctx.boolean('skip-prepare')) await prepareRun(ctx, profile)
+}
+
 /** Runs the configured long-lived processes together with line-prefixed output. The first exit stops the rest. */
 export async function devStart(ctx: Context) {
   const config = ctx.section('dev'), root = ctx.moduleRoot('dev')
   requireValue(Array.isArray(config.processes) && config.processes.length > 0, 'Configure dev.processes first')
+  await devPrepare(ctx)
   const stop = new AbortController()
   let interrupted = false
   const interrupt = () => { interrupted = true }
@@ -47,6 +55,7 @@ export async function devStart(ctx: Context) {
 /** Opens each selected process in its own terminal tab (or window) and returns; the processes keep running in the terminal. */
 export async function devTabs(ctx: Context, host: TabHost = realTabHost()) {
   const root = ctx.moduleRoot('dev')
+  await devPrepare(ctx)
   const tabs = selectedProcesses(ctx).map(entry => ({ title: entry.name, cwd: inside(root, entry.root ?? '.'), command: entry.command, environment: ctx.environmentValues(entry.environment) }))
   let launches
   try { launches = tabLaunches(tabs, host) } catch (error) {

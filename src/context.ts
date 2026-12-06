@@ -2,6 +2,7 @@ import { resolve } from 'node:path'
 import { inside, requireValue, runProcess } from './runtime.js'
 import { validateCommand } from './config.js'
 import { interactionMode, type Interaction } from './interaction.js'
+import { expandLanAddress } from './network.js'
 import type { MediaHost } from './media-render.js'
 import type { Command, Config, Flags, Invocation, Runner } from './types.js'
 
@@ -70,7 +71,7 @@ export class Context {
   environmentValues(values: Record<string, string> | undefined, platform = ''): NodeJS.ProcessEnv {
     return Object.fromEntries(Object.entries(values ?? {}).map(([key, value]) => {
       requireValue(/^[A-Za-z_][\w]*$/u.test(key) && typeof value === 'string', 'Environment mappings must have variable names and string values')
-      return [key, value.replaceAll('{env}', this.environment).replaceAll('{platform}', platform).replaceAll('{root}', this.root)]
+      return [key, expandLanAddress(value.replaceAll('{env}', this.environment).replaceAll('{platform}', platform).replaceAll('{root}', this.root))]
     }))
   }
   async hooks(commands: Command[] | undefined, cwd: string, platform = '', env: NodeJS.ProcessEnv = {}) {
