@@ -1,6 +1,6 @@
 {
   "name": "reusable-dev-scripts",
-  "version": "0.14.0",
+  "version": "0.14.1",
   "license": "MIT",
   "description": "Type-specific development and release tooling for Vue, Expo (React Native), Capacitor, stores, extensions and desktop apps",
   "type": "module",

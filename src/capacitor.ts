@@ -5,7 +5,7 @@ import { request } from 'node:https'
 import { isIP } from 'node:net'
 import { requireLanAddress } from './network.js'
 import { setTimeout as delay } from 'node:timers/promises'
-import { Failure, requireValue } from './runtime.js'
+import { Failure, inside, requireValue, writeChanged } from './runtime.js'
 import { vueBuild } from './vue.js'
 import { versions } from './versions.js'
 import { locales, capacitorAssets } from './images.js'
@@ -19,6 +19,13 @@ export function platforms(ctx: Context): ('android' | 'ios')[] {
   const result = selected === 'all' ? configured : [selected as 'android' | 'ios']
   requireValue(result.length > 0 && result.every(p => configured.includes(p)), 'Selected platform is not configured or present')
   return result
+}
+/** Capacitor CLI writes the host's path separator into the Swift package it generates, and a Windows backslash is not valid in a Swift string. */
+async function portableSwiftPackage(ctx: Context, root: string) {
+  const manifest = inside(root, 'ios/App/CapApp-SPM/Package.swift')
+  if (ctx.dryRun || !existsSync(manifest)) return
+  const text = await readFile(manifest, 'utf8')
+  await writeChanged(manifest, text.replace(/\bpath:\s*"[^"\r\n]*"/gu, value => value.replace(/\\+/gu, '/')))
 }
 export async function capacitorSync(ctx: Context, action: 'sync' | 'copy' = 'sync', prepared = false) {
   const config = ctx.section('capacitor'), root = ctx.moduleRoot('capacitor'), targets = platforms(ctx)
@@ -39,7 +46,12 @@ export async function capacitorSync(ctx: Context, action: 'sync' | 'copy' = 'syn
       else await vueBuild(ctx, root, ctx.config.vue?.typecheck ?? 'noEmit', env)
       await ctx.hooks(config.afterBuild, root, platform, env)
     }
-    await ctx.run('cap', [action, platform], { cwd: root, env: { ...androidEnvironment(ctx), ...env }, label: `Capacitor ${action} ${platform}` })
+    try {
+      await ctx.run('cap', [action, platform], { cwd: root, env: { ...androidEnvironment(ctx), ...env }, label: `Capacitor ${action} ${platform}` })
+    } finally {
+      // Also after a failure: Capacitor may have written the package before the step that failed.
+      if (platform === 'ios') await portableSwiftPackage(ctx, root)
+    }
     await ctx.hooks(config.afterSync, root, platform, env)
     await ctx.hooks(config.verify, root, platform, env)
     if (ctx.boolean('open')) await capacitorOpen(ctx, platform)

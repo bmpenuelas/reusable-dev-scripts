@@ -146,8 +146,10 @@ Bounded customization:
 | `afterBuild` | argv list after each successful default/custom build, before sync/copy, in Capacitor root |
 | `environment` | literal environment mapping with argv-style placeholders, for the build and native CLI |
 | `environmentByPlatform` | overrides for a platform's web build, native CLI and post-sync steps |
-| `afterSync` | argv list for fonts/pruning/SPM normalization, in Capacitor root |
+| `afterSync` | argv list for fonts/pruning and similar native adjustments, in Capacitor root |
 | `verify` | argv list after each sync/copy, in Capacitor root |
+
+After Capacitor runs for iOS, rds turns backslashes in the `path:` values of `ios/App/CapApp-SPM/Package.swift` into forward slashes, because Capacitor CLI writes the host's separator and Swift cannot parse a Windows one. This happens before `afterSync` and `verify`, also when Capacitor fails; nothing else in the file changes and a project without that file is left alone.
 
 Default web builds use the Vue module. A custom build hook owns its own typechecking. Do not point a build hook back at an npm alias being replaced by `rds capacitor sync` (that would recurse).
 

@@ -2,6 +2,10 @@
 
 Behavior that consumers can notice. Pin an exact version and read the relevant entry before upgrading.
 
+## 0.14.1
+
+- Fixed `capacitor sync` for iOS on Windows leaving backslashes in the `path:` values of `ios/App/CapApp-SPM/Package.swift`, which Swift cannot parse. After Capacitor runs for iOS (`sync`, `copy`, and the syncs of `prepare`, `run` and `live`; also when Capacitor fails), rds rewrites those values with forward slashes, before `afterSync` and `verify`. **Behavior change:** that file is now written by rds after Capacitor, so a hook that normalized it is no longer needed. Not tested: opening or building the synced project in Xcode.
+
 ## 0.14.0
 
 - `expo run` no longer fails with "Port 8081 is being used by another process" when Metro already runs for the same app (`rds dev start`, `rds expo start`). Expo only recognizes its own running server through `lsof`/`ps`, which Windows lacks, so there it always tried to start a second one. rds now asks `http://127.0.0.1:<port>/status` (then `[::1]`): a Metro server answers `packager-status:running` and names its project in `X-React-Native-Project-Root`. This app's server on 8081 makes rds pass `--no-bundler` and say so; another project's server is left alone (Expo offers another port); this app's server on another port fails with the reason, because Expo can attach to port 8081 only. The probe is read-only, loopback only, limited to two seconds and skipped in a dry run. **Behavior change:** `expo run` no longer starts Metro when this app's Metro already runs on 8081.
