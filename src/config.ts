@@ -8,6 +8,10 @@ import { validateBuildSettings } from './build-settings.js'
 import { validateAppLinks } from './app-links.js'
 import { validateVendor } from './vendor.js'
 import { validateLocaleRegistration } from './locale-registration.js'
+import { validateRelease } from './release.js'
+import { validateArtifactChecks } from './artifact-check.js'
+import { SECRET_PATTERN, SECRET_TOOLS } from './secret-scope.js'
+import { SIGNING_FIELDS } from './signing-inputs.js'
 import type { Config, Command } from './types.js'
 
 export function defineConfig(config: Config): Config { return validateConfig(config) }
@@ -15,7 +19,7 @@ export function validateConfig(value: unknown): Config {
   requireValue(value && typeof value === 'object' && !Array.isArray(value), 'Configuration must be an object')
   const data = value as Record<string, unknown>
   requireValue(data.version === 1, 'Configuration version must be 1')
-  const allowed = ['version', 'output', 'production', 'vue', 'expo', 'capacitor', 'android', 'store', 'electron', 'swift', 'vscode', 'cloudflare', 'browser', 'dev', 'wait', 'prepare', 'env', 'prisma', 'bunny', 'platformio', 'buildSettings', 'media', 'hostinger', 'defaultEnvironment', 'appLinks', 'vendor']
+  const allowed = ['version', 'output', 'production', 'vue', 'expo', 'capacitor', 'android', 'store', 'electron', 'swift', 'vscode', 'cloudflare', 'browser', 'dev', 'wait', 'prepare', 'env', 'prisma', 'bunny', 'platformio', 'buildSettings', 'media', 'hostinger', 'defaultEnvironment', 'appLinks', 'vendor', 'protectedEnv', 'release', 'artifactChecks']
   for (const [key, section] of Object.entries(data)) {
     requireValue(allowed.includes(key), `Unknown configuration section: ${key}`)
     if (key !== 'version' && key !== 'defaultEnvironment') requireValue(section && typeof section === 'object' && !Array.isArray(section), `Invalid ${key} configuration`)
@@ -25,8 +29,8 @@ export function validateConfig(value: unknown): Config {
     production: ['environments', 'verify'], vue: ['root', 'typecheck', 'modes'],
     expo: ['root', 'platforms', 'environment', 'environmentByPlatform', 'prepare', 'prepareByEnv', 'prebuildInputs', 'workflow', 'packageJson', 'start', 'export', 'build', 'eas', 'assets'],
     capacitor: ['root', 'packageJson', 'platforms', 'androidProject', 'iosProject', 'assets', 'locales', 'live', 'screenshots', 'prepare', 'prepareByEnv', 'build', 'buildByPlatform', 'environment', 'environmentByPlatform', 'afterBuild', 'afterSync', 'verify', 'androidModules', 'localeRegistration'],
-    android: ['root', 'appId', 'appIdByEnv', 'module', 'apk', 'aab', 'mapping', 'javaHome', 'sdkRoot'],
-    store: ['root', 'locales', 'appLocales', 'defaultLocale', 'defaultLocales', 'iosDevices', 'androidId', 'iosId', 'appleKey', 'playKey', 'allowExternalCredentials', 'iosProject', 'iosScheme', 'hooks', 'versionPackage'],
+    android: ['root', 'appId', 'appIdByEnv', 'module', 'apk', 'aab', 'mapping', 'javaHome', 'sdkRoot', 'signing'],
+    store: ['root', 'locales', 'appLocales', 'defaultLocale', 'defaultLocales', 'iosDevices', 'androidId', 'iosId', 'appleKey', 'playKey', 'allowExternalCredentials', 'iosProject', 'iosScheme', 'hooks', 'versionPackage', 'requireExternalCredentials', 'ipa'],
     electron: ['root', 'artifactName', 'url', 'start', 'assets', 'output', 'builderConfig', 'notaryProfile', 'prepare'],
     swift: ['root', 'executable', 'plist', 'resources', 'entitlements', 'output', 'identity', 'icon', 'iconOutput'],
     vscode: ['root', 'prepare', 'noDependencies', 'output'], cloudflare: ['targets', 'credentialsFile'], hostinger: ['targets', 'credentialsFile'], browser: ['root', 'directory', 'output', 'prepare'],
@@ -63,7 +67,24 @@ export function validateConfig(value: unknown): Config {
       if (module.versionCodeOffset !== undefined) requireValue(Number.isSafeInteger(module.versionCodeOffset) && module.versionCodeOffset >= 0, 'capacitor.androidModules versionCodeOffset must be a non-negative integer')
     }
   }
-  keys(config.store?.hooks, ['beforeUpload', 'afterBuildUpload'], 'store.hooks')
+  keys(config.store?.hooks, ['beforeUpload', 'verifyArtifact', 'afterBuildUpload'], 'store.hooks')
+  hookList(config.store?.hooks?.verifyArtifact)
+  if (config.store?.requireExternalCredentials !== undefined) requireValue(typeof config.store.requireExternalCredentials === 'boolean', 'store.requireExternalCredentials must be a boolean')
+  if (config.store?.ipa !== undefined) requireValue(typeof config.store.ipa === 'string' && /\.ipa$/u.test(config.store.ipa) && !config.store.ipa.includes('\0'), 'store.ipa must be a path ending in .ipa')
+  for (const [pattern, tools] of Object.entries(config.protectedEnv ?? {})) {
+    requireValue(SECRET_PATTERN.test(pattern), 'protectedEnv keys are variable names or prefixes ending in *')
+    requireValue(Array.isArray(tools) && tools.every(tool => (SECRET_TOOLS as readonly string[]).includes(tool)), `protectedEnv.${pattern} lists the tools that may receive it: ${SECRET_TOOLS.join(', ')}`)
+  }
+  if (config.android?.signing !== undefined) {
+    const signing = config.android.signing
+    keys(signing, ['variables', 'propertiesFile', 'requireExternal'], 'android.signing')
+    keys(signing.variables, [...SIGNING_FIELDS], 'android.signing.variables')
+    requireValue(signing.variables && SIGNING_FIELDS.every(field => /^[A-Za-z_]\w*$/u.test(signing.variables[field] ?? '')), `android.signing.variables needs ${SIGNING_FIELDS.join(', ')}`)
+    if (signing.propertiesFile !== undefined) requireValue(typeof signing.propertiesFile === 'string' && signing.propertiesFile.length > 0 && !signing.propertiesFile.includes('\0'), 'android.signing.propertiesFile must be a path')
+    if (signing.requireExternal !== undefined) requireValue(typeof signing.requireExternal === 'boolean', 'android.signing.requireExternal must be a boolean')
+  }
+  validateRelease(config.release)
+  validateArtifactChecks(config.artifactChecks)
   if (config.appLinks !== undefined) validateAppLinks(config.appLinks)
   if (config.capacitor?.localeRegistration !== undefined) validateLocaleRegistration(config.capacitor.localeRegistration)
   for (const assets of [config.capacitor?.assets, config.electron?.assets, config.expo?.assets]) {

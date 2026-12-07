@@ -16,6 +16,10 @@ The CLI separates workflows by project kind. A change for a Swift bundle should 
 | [src/capacitor.ts](../src/capacitor.ts) / [src/android.ts](../src/android.ts) | Native workflow mechanics |
 | [src/expo.ts](../src/expo.ts) | Expo/React Native: dev server, web and native exports, prebuild, device runs, local or EAS builds, EAS submit and update, app.json versions, assets |
 | [src/metro.ts](../src/metro.ts) | Metro detection for `expo run`, `expo install` and `expo status`: a read-only `/status` probe of the loopback addresses that names the project served, and project-root comparison; injectable probe for tests |
+| [src/release.ts](../src/release.ts) | `rds release`: the fixed stage order, built-in kinds, project steps, destination outcomes and resume |
+| [src/artifact.ts](../src/artifact.ts) / [src/artifact-check.ts](../src/artifact-check.ts) | Build records checked before publishing; required and forbidden content of a build output |
+| [src/lock.ts](../src/lock.ts) / [src/secret-scope.ts](../src/secret-scope.ts) | Project lock, and which child processes receive protected variables |
+| [src/signing-inputs.ts](../src/signing-inputs.ts) / [src/doctor.ts](../src/doctor.ts) | Android upload signing inputs and credential files; read-only machine check |
 | [src/versions.ts](../src/versions.ts) | Version preflight and monotonic native numbering |
 | [src/images.ts](../src/images.ts) / [src/screenshots.ts](../src/screenshots.ts) | Normalized assets, locale outputs, capture and resizing |
 | [src/locale-registration.ts](../src/locale-registration.ts) / [src/pbxproj.ts](../src/pbxproj.ts) | Read-only locale declaration checks, and verified, position-preserving Android/Xcode registration |

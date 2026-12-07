@@ -60,5 +60,5 @@ export async function platformio(ctx: Context, forwarded: string[], host: Platfo
   const coreDir = host.env.PLATFORMIO_CORE_DIR || env.PLATFORMIO_CORE_DIR
   const command = resolvePlatformio(host, coreDir) ?? (ctx.dryRun ? 'pio' : undefined)
   requireValue(command, 'PlatformIO CLI was not found. Install PlatformIO or set PLATFORMIO_CMD to the pio executable path.')
-  await ctx.run(command, forwarded, { cwd: root, env, label: 'PlatformIO' })
+  await ctx.run(command, forwarded, { cwd: root, env, label: 'PlatformIO', passthrough: true })
 }

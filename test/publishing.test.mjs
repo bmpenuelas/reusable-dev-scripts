@@ -62,7 +62,8 @@ test('VS Code synchronizes the shared npm lock with the bumped prerelease versio
   assert.deepEqual(f.calls.map(step => step.command), ['npm', 'vsce', 'vsce'])
   assert.equal(f.calls[1].args[2], join(f.root, 'packages/editor/editor-1.2.3.vsix'))
 })
-async function bumpedProject(fail) {
+// `listed` is what the Marketplace answers when asked after a failed publish; empty means it cannot be asked.
+async function bumpedProject(fail, listed = '{"versions":[{"version":"1.2.3"}]}') {
   const f = await fixture({ version: 1, vscode: {} }, { bump: 'patch', registry: 'all' })
   const manifest = await f.file('package.json', '{"name":"ext","version":"1.2.3","license":"MIT","repository":"x"}')
   const lock = await f.file('package-lock.json', '{"name":"ext","version":"1.2.3","lockfileVersion":3,"packages":{"":{"name":"ext","version":"1.2.3"}}}')
@@ -73,7 +74,7 @@ async function bumpedProject(fail) {
     if (step.command === 'npm') return runProcess(step)
     if (step.args[0] === 'package') await f.file('ext-1.2.4.vsix', 'synthetic')
     if (fail(step)) throw new Error('synthetic failure')
-    return { stdout: '', stderr: '' }
+    return { stdout: step.args[0] === 'show' ? listed : '', stderr: '' }
   }
   return { f, manifest, lock, before }
 }
@@ -94,6 +95,17 @@ test('once the Marketplace accepted the version a later Open VSX failure keeps i
   await assert.rejects(vscode(f.ctx, 'publish'), /synthetic failure/)
   assert.equal(JSON.parse(await readFile(manifest, 'utf8')).version, '1.2.4')
   assert.ok(f.messages.some(line => /Marketplace already has this version/.test(line)))
+})
+
+test('a failed publish keeps the bumped version when the registry has it or cannot be asked', async () => {
+  const failing = step => step.command === 'vsce' && step.args[0] === 'publish'
+  for (const [listed, said] of [['{"versions":[{"version":"1.2.4"}]}', /Marketplace already has this version/], ['', /is unknown, so the bumped version stays/]]) {
+    const { f, manifest } = await bumpedProject(failing, listed)
+    await assert.rejects(vscode(f.ctx, 'publish'), /synthetic failure/)
+    assert.equal(JSON.parse(await readFile(manifest, 'utf8')).version, '1.2.4')
+    assert.ok(f.messages.some(line => said.test(line)))
+    assert.ok(!f.calls.some(step => step.command === 'ovsx'), 'the other registry was not tried')
+  }
 })
 
 test('a failed publish without --bump leaves the manifest alone, and a dry run bumps and restores nothing', async () => {

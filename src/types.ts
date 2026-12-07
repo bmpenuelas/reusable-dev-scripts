@@ -85,14 +85,16 @@ export interface Config {
   /** Environment used by cloudflare, hostinger, hosting, env and prisma commands when --env is omitted (single-environment projects). */
   defaultEnvironment?: string;
   output?: { banners?: boolean };
+  /** Variables (a name, or a prefix ending in `*`) that child processes do not receive, each with the built-in tools that may. A hook or step gets none unless it is a release step that names it. */
+  protectedEnv?: Record<string, ('gradle' | 'fastlane' | 'vsce' | 'ovsx' | 'wrangler' | 'electron-builder' | 'eas')[]>;
   production?: { environments?: string[]; verify?: Command[] };
   vue?: { root?: string; typecheck?: 'build' | 'noEmit' | false; modes?: Record<string, string> };
   expo?: ExpoConfig;
   capacitor?: Hooks & { root?: string; /** Config-root-relative version source. With --bump it must be the owning package.json. */ packageJson?: string; platforms?: ('android' | 'ios')[]; androidProject?: string; iosProject?: string; assets?: Images & { native?: boolean }; locales?: NativeLocales; localeRegistration?: LocaleRegistration; live?: { /** An address, or `auto` for this machine's first private IPv4 address. Default 127.0.0.1. */ host?: string; port?: number; https?: boolean; ca?: string; timeout?: number; /** Use a dev server that is already answering at the address instead of failing on its port; rds then does not start or stop one. */ reuseServer?: boolean }; screenshots?: { output?: string; sizes?: { width: number; height: number }[] }; /** More Gradle modules (for example a Wear OS app) that share the package version. `project` is the module's build.gradle relative to the Capacitor root; `versionCodeOffset` is added to the native build number so each form factor gets its own version code. */ androidModules?: { project: string; versionCodeOffset?: number }[] };
   /** Extra build settings (`NAME=value`) per platform and build kind. iOS: Xcode build settings for `release` and `testflight-only` builds. Android: Gradle project properties (`-PNAME=value`) for `debug` and `release` builds and for custom kinds selected with `android build --kind`. `all` applies to every build of the platform. Signing, version and build-configuration settings are rejected. */
   buildSettings?: { android?: Record<string, string[]>; ios?: Partial<Record<'all' | 'release' | 'testflight-only', string[]>> };
-  android?: { root?: string; appId?: string; /** Application ID per environment, for apps whose ID differs between environments; falls back to `appId`. */ appIdByEnv?: Record<string, string>; module?: string; apk?: string; aab?: string; mapping?: string; javaHome?: string; sdkRoot?: string };
-  store?: { root?: string; locales?: (string | { app: string; android: string; ios: string })[]; appLocales?: string[]; defaultLocale?: string; defaultLocales?: { android: string; ios: string }; iosDevices?: { iphone: boolean; ipad: boolean; watch: boolean }; androidId?: string; iosId?: string; appleKey?: string; playKey?: string; allowExternalCredentials?: boolean; iosProject?: string; iosScheme?: string; hooks?: { beforeUpload?: Command[]; afterBuildUpload?: Command[] }; versionPackage?: string };
+  android?: { root?: string; appId?: string; /** Application ID per environment, for apps whose ID differs between environments; falls back to `appId`. */ appIdByEnv?: Record<string, string>; module?: string; apk?: string; aab?: string; mapping?: string; javaHome?: string; sdkRoot?: string; /** Upload signing inputs for release builds; see AndroidSigning. */ signing?: AndroidSigning };
+  store?: { root?: string; locales?: (string | { app: string; android: string; ios: string })[]; appLocales?: string[]; defaultLocale?: string; defaultLocales?: { android: string; ios: string }; iosDevices?: { iphone: boolean; ipad: boolean; watch: boolean }; androidId?: string; iosId?: string; appleKey?: string; playKey?: string; allowExternalCredentials?: boolean; iosProject?: string; iosScheme?: string; hooks?: { beforeUpload?: Command[]; /** Run with `{artifact}` once the build exists, before it is uploaded. */ verifyArtifact?: Command[]; afterBuildUpload?: Command[] }; versionPackage?: string; /** Store keys must be files outside the project. */ requireExternalCredentials?: boolean; /** Config-root-relative path of the archived .ipa (`{env}` expands). Default release/ios/App.ipa. */ ipa?: string };
   electron?: { root?: string; /** electron-builder artifact name template (`${version}`, `${ext}`, `${arch}`), or one per architecture. A map keyed by mac, windows and linux scopes it to those platforms. With a per-architecture map, `--arch all` builds each architecture in its own electron-builder run. */ artifactName?: ElectronArtifactName | { mac?: ElectronArtifactName; windows?: ElectronArtifactName; linux?: ElectronArtifactName }; url?: string; start?: Command; assets?: Images & { ico?: string; icns?: string; windowsCornerRadius?: number }; output?: string; builderConfig?: string; notaryProfile?: string; prepare?: Command[] };
   swift?: { root?: string; executable?: string; plist?: string; resources?: string; entitlements?: string; output?: string; identity?: string; icon?: string; iconOutput?: string };
   vscode?: { root?: string; prepare?: Command[]; noDependencies?: boolean; output?: string };
@@ -112,7 +114,55 @@ export interface Config {
   /** `root` is the directory with platformio.ini. `coreDir` becomes PLATFORMIO_CORE_DIR unless the environment already sets it (absolute, or relative to the config root). */
   platformio?: { root?: string; coreDir?: string };
   media?: MediaConfig;
+  /** `rds release <name>`: see ReleaseTarget. */
+  release?: { targets: Record<string, ReleaseTarget> };
+  /** `rds artifact check --profile <name>`: what a build output must and must not contain. */
+  artifactChecks?: Record<string, { require?: ArtifactRule[]; forbid?: ArtifactRule[] }>;
 }
+/** `files` is a glob over the paths in the artifact (default every file). `contains` are literal strings; `{env}` expands. */
+export interface ArtifactRule { files?: string; contains?: string[] }
+export type ReleaseStage = 'preflight' | 'bump' | 'prepare' | 'build' | 'verify' | 'publish' | 'finalize'
+/** One project command in a release. `{env}`, `{platform}`, `{root}`, `{version}` and `{artifact}` expand. It receives a protected variable only if `secrets` names it. */
+export interface ReleaseStep { command: Command; root?: string; environment?: Record<string, string>; label?: string; secrets?: string[] }
+export interface ReleaseSettings {
+  kind: 'android-internal' | 'ios-testflight' | 'vscode' | 'custom'
+  /** Printed before anything happens. */
+  warning?: string
+  /** The release needs `--acknowledge <this>`. */
+  acknowledge?: string
+  /** Variables for every rds command and step of the release; the commands load the configuration with them. */
+  environment?: Record<string, string>
+  /** Version source (config-root-relative package.json), when not the one the kind implies. */
+  packageJson?: string
+  /** How `bump` happens; omitted or false releases the current version. A step replaces the built-in bump. */
+  bump?: 'patch' | 'minor' | 'major' | false | ReleaseStep
+  /** Replaces the built-in native sync or prebuild; false skips it. */
+  prepare?: ReleaseStep | false
+  /** Replaces the built-in build. `artifact` is the config-root-relative file it produces. */
+  build?: ReleaseStep & { artifact: string }
+  /** Replaces the built-in upload. `check` exits 0 when the destination has the release, 3 when it does not. */
+  publish?: ReleaseStep & { check?: Command }
+  before?: Partial<Record<ReleaseStage, ReleaseStep[]>>
+  after?: Partial<Record<ReleaseStage, ReleaseStep[]>>
+  /** android-internal: `android build --kind` (placeholders expand), --clean and the Play release status. */
+  buildKind?: string
+  clean?: boolean
+  status?: 'completed' | 'draft'
+  /** ios-testflight. */
+  testflightOnly?: boolean
+  groups?: string
+  /** vscode: default both. */
+  registries?: ('marketplace' | 'openvsx')[]
+}
+/** With `environments`, only those may be released and each entry overrides the target's settings. */
+export interface ReleaseTarget extends ReleaseSettings { environments?: Record<string, Partial<Omit<ReleaseSettings, 'kind'>>> }
+/**
+ * Android release signing. `variables` names the environment variables the Gradle project reads. They come from the
+ * environment, from `--signing-properties-file`, or from `propertiesFile` (storeFile, storePassword, keyAlias, keyPassword;
+ * config-root-relative; Git-ignored and untracked when inside the project). With `requireExternal` the keystore and any
+ * other properties file must be outside the project. The variables are protected: only Gradle receives them.
+ */
+export interface AndroidSigning { variables: { storeFile: string; storePassword: string; keyAlias: string; keyPassword: string }; propertiesFile?: string; requireExternal?: boolean }
 export type MediaPlatform = 'android' | 'ios' | 'mac' | 'windows'
 /** One captured app scene. The project's capture module decides how the page reaches it. */
 export interface MediaScene { id: string; viewport: { width: number; height: number }; deviceScaleFactor?: number; colorScheme?: 'light' | 'dark'; /** Keep the page background transparent in the PNG. */ transparent?: boolean }

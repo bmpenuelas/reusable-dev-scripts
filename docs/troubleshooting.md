@@ -27,6 +27,12 @@ Start with `npm exec -- rds <module> <command> --help`. The [command registry](.
 | `vscode publish` failed and the version is back to what it was | That is the rollback of `--bump`: nothing had been published. Fix the cause and run it again. If the Marketplace had already accepted the version, the bump stays and the message says to publish Open VSX without `--bump`. |
 | `vendor install` says the unpacked files differ from the lock | The `extract` settings (`strip`, `include`, `exclude`) changed since the lock was made, or the archive layout changed. Run `rds vendor update` and review the diff. |
 | `vendor update` cannot look up the latest release | GitHub rate-limits unauthenticated requests: set `GITHUB_TOKEN`, or name a `tag` in the entry to skip the lookup. |
+| `Another rds command is changing this project` | Wait for the named command. If it is not running (another machine, or a copied folder), delete `.rds/lock`. |
+| `No build record beside …` or `The artifact changed after it was built` | Upload only what `rds android build` or `rds store archive` produced, unchanged. Build again. |
+| `This artifact was built for --env …` | Build and upload with the same `--env`. |
+| `did not finish and may have reached a destination` | `rds release <name> --resume` finishes it; `--discard` starts over after you have checked the destination. |
+| `It is unknown whether … accepted this release` | Look at the destination, then `--resume --accepted <destination>` or `--resume --force`. |
+| `must be Git-ignored and untracked before it can hold signing inputs` | Ignore the properties file, remove it from the index, or move it outside the project. |
 | `vendor check` fails after a fresh clone | Files that are not committed are missing: run `rds vendor install`. After an intended upstream change run `rds vendor update` and review the diff. |
 | `vendor install` says the content differs from the lock | The remote file changed since it was pinned and nothing was written. Inspect the new file, then run `rds vendor update` if you accept it. |
 | `cloudflare migrate-d1 needs --yes` | Nobody can answer Wrangler's confirmation. Pass `--yes` once you have decided that this database may be migrated; protected environments also need `--allow-production`. |

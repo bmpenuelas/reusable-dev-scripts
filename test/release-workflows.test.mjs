@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { electron } from '../dist/desktop.js'
 import { androidBuild } from '../dist/android.js'
 import { store } from '../dist/store.js'
+import { recordArtifact } from '../dist/artifact.js'
 import { cloudflare } from '../dist/cloudflare.js'
 import { validateConfig } from '../dist/config.js'
 import { fixture } from './helpers.mjs'
@@ -32,6 +33,7 @@ test('afterBuildUpload is skipped for listings, validation-only runs, commit:fal
   const failing = await fixture(storeConfig({ afterBuildUpload: afterHook }), { platform: 'android' })
   failing.ctx.runner = async step => { failing.calls.push(step); if (step.label === 'Run shared Fastlane lane') throw new Error('upload rejected'); return { stdout: '3.3.0', stderr: '' } }
   await failing.file('private/play.json', '{}'); await failing.file('store/fastlane/.keep')
+  await recordArtifact(failing.ctx, await failing.file('android/app/build/outputs/bundle/release/app-release.aab', 'synthetic'), { platform: 'android' })
   await assert.rejects(store(failing.ctx, 'upload-build', []), /upload rejected/)
   assert.equal(failing.calls.filter(step => step.args?.includes('scripts/after-upload.mjs')).length, 0)
 })

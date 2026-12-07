@@ -172,9 +172,10 @@ Each command below starts with `rds`. Configure only the modules you use.
 | Vue/Vite | `vue build` |
 | Expo (React Native) | `expo start`, `export` (also `--check`), `prebuild`, `run` (attaches to a Metro server that already runs), `status` (is Metro running), `install` (APK onto a connected Android device), `build` (local or EAS), `submit`, `update`, `versions`, `assets`, `check` |
 | Capacitor | `capacitor sync`, `copy`, `open`, `run`, `live`, `versions`, `prepare`, `assets`, `locales`, `check-locales`, `register-locales`, `screenshots` |
+| Releases | `release <target>` (lock, preflight, bump, build, verify, publish, with your own steps), `artifact check`, `doctor` |
 | Android | `android build` (with `--kind <name>` for project-defined build settings), `install`, `inspect`, `start-adb` |
 | Store media | `media list`, `scaffold`, `view`, `capture`, `render`, `check`, `sheet` |
-| Mobile stores | `store scaffold`, `check`, `changelog`, `export`, `upload-listing`, `upload-build`, `pull`, `doctor`, `verify`, `run` |
+| Mobile stores | `store scaffold`, `check`, `changelog`, `export`, `upload-listing`, `preflight`, `archive`, `upload-build`, `pull`, `doctor`, `verify`, `run` |
 | VS Code | `vscode package`, `publish` |
 | Electron | `electron dev`, `assets`, `clean`, `build`, `notarize`, `check-signing-identity` |
 | Native Swift | `swift icons`, `bundle` |

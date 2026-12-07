@@ -20,7 +20,7 @@ test('every public command can plan without writes, subprocesses or credential v
     vendor: { files: [{ path: 'vendor/never-downloaded.js', url: 'https://example.test/never-downloaded.js' }] },
     appLinks: { directory: 'web/public', apple: [{ teamId: 'ABCDE12345', bundleId: 'app.fixture', paths: ['/open/*'] }] },
     android: { appId: 'app.fixture' },
-    store: { root: 'store', locales: ['en-US'], androidId: 'app.fixture', playKey: 'never-read-credentials.json' },
+    store: { root: 'store', locales: ['en-US'], androidId: 'app.fixture', playKey: 'never-read-credentials.json', iosId: 'app.fixture', appleKey: 'never-read-credentials.json' },
     vscode: {}, electron: { assets: { source: 'icon.png', outputs: [{ path: 'desktop/icon.png', width: 16 }] } }, swift: { executable: 'Example', plist: 'Info.plist', entitlements: 'app.entitlements', icon: 'icon.png' },
     cloudflare: { targets: { worker: { kind: 'worker', config: 'wrangler.toml', d1Database: 'fixture-db', d1Seed: 'seed/never-run.sql', typesFile: 'worker-configuration.d.ts', secretsFile: 'never-read-credentials.json', secretNames: ['SESSION_SECRET'] }, pages: { kind: 'pages', directory: 'web', projectName: 'fixture' } } },
     hostinger: { targets: { api: { domain: 'api.example.com', username: 'account_example', directory: 'bundle', envFile: 'never-read.env', databaseVariable: 'DATABASE_URL' } } },
@@ -32,6 +32,8 @@ test('every public command can plan without writes, subprocesses or credential v
     prisma: { envFile: '.env.{env}' },
     bunny: { update: { staging: { inspect: ['node', '-e', 'NEVER_EXECUTE_OR_LOG_SECRET'], publish: ['node', '-e', ''], connect: ['node', '-e', ''], verify: ['node', '-e', ''] } } },
     platformio: { root: '.' },
+    release: { targets: { app: { kind: 'custom', build: { command: ['node', '-e', 'NEVER_EXECUTE_OR_LOG_SECRET'], artifact: 'dist/never-built.bin' }, publish: { command: ['node', '-e', 'NEVER_EXECUTE_OR_LOG_SECRET'] } } } },
+    artifactChecks: { bundle: { forbid: [{ contains: ['NEVER_EXECUTE_OR_LOG_SECRET'] }] } },
     media: { platforms: ['android'], locales: ['en'], capture: { module: 'scripts/never-loaded.mjs', baseUrl: 'http://localhost:5173', scenes: [{ id: 'home', viewport: { width: 400, height: 800 } }] } }
   }
   const f = await fixture(config); await f.file('reusable-dev-scripts.config.json', JSON.stringify(config))
@@ -51,6 +53,9 @@ test('every public command can plan without writes, subprocesses or credential v
     if (command === 'exec') args.push('--', 'node', '-e', 'NEVER_EXECUTE_OR_LOG_SECRET')
     if (command === 'prepare') args.push('--profile', 'local')
     if (command === 'store run') args.push('--', 'lanes')
+    if (command === 'release') args.splice(1, 0, 'app')
+    if (command === 'artifact check') args.push('--artifact', 'never-built.aab', '--profile', 'bundle')
+    if (['store archive', 'store preflight'].includes(command)) args.push('--platform', command === 'store archive' ? 'ios' : 'android')
     if (command === 'android inspect') args.push('--artifact', 'never-built.apk')
     if (command === 'electron check-signing-identity') args.push('--identity', 'Example Company (TEAMID1234)')
     if (command === 'esp32 ports') args.push('--port', 'COM1')

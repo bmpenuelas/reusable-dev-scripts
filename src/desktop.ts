@@ -7,9 +7,13 @@ import { inside, outputPath, requireValue, writeChanged } from './runtime.js'
 import { ownedDirectory } from './files.js'
 import { images, assetCopies, assetCopyPlan } from './images.js'
 import { checkSigningIdentity } from './signing.js'
+import { withLock } from './lock.js'
 import type { Context } from './context.js'
 
 export async function electron(ctx: Context, action: string) {
+  return action === 'build' || action === 'clean' ? withLock(ctx, `electron ${action}`, () => electronCommand(ctx, action)) : electronCommand(ctx, action)
+}
+async function electronCommand(ctx: Context, action: string) {
   const config = ctx.section('electron'), root = ctx.moduleRoot('electron')
   if (action === 'assets') return electronAssets(ctx)
   if (action === 'check-signing-identity') return checkSigningIdentity(ctx, root)
@@ -71,7 +75,7 @@ export async function electron(ctx: Context, action: string) {
     const name = typeof names === 'string' ? names : perArch ? names![each as 'arm64' | 'x64'] : undefined
     if (name) args.push(`--config.artifactName=${name}`)
     if (config.builderConfig) args.push('--config', inside(root, config.builderConfig))
-    await ctx.run('electron-builder', args, { cwd: root, ...(ctx.boolean('unsigned') ? { env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' } } : {}), label: perArch && each !== 'all' ? `Build Electron distribution (${each})` : 'Build Electron distribution' })
+    await ctx.run('electron-builder', args, { tool: 'electron-builder', cwd: root, ...(ctx.boolean('unsigned') ? { env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' } } : {}), label: perArch && each !== 'all' ? `Build Electron distribution (${each})` : 'Build Electron distribution' })
   }
 }
 /** A path inside the module root. Only the last segment may contain `*`, and it must then match exactly one entry (dry-run keeps the pattern). */

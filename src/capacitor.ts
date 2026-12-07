@@ -10,6 +10,7 @@ import { vueBuild } from './vue.js'
 import { versions } from './versions.js'
 import { locales, capacitorAssets } from './images.js'
 import { androidEnvironment, device } from './android.js'
+import { withLock } from './lock.js'
 import type { Context } from './context.js'
 
 export function platforms(ctx: Context): ('android' | 'ios')[] {
@@ -28,6 +29,9 @@ async function portableSwiftPackage(ctx: Context, root: string) {
   await writeChanged(manifest, text.replace(/\bpath:\s*"[^"\r\n]*"/gu, value => value.replace(/\\+/gu, '/')))
 }
 export async function capacitorSync(ctx: Context, action: 'sync' | 'copy' = 'sync', prepared = false) {
+  return withLock(ctx, `capacitor ${action}`, () => syncNative(ctx, action, prepared))
+}
+async function syncNative(ctx: Context, action: 'sync' | 'copy', prepared: boolean) {
   const config = ctx.section('capacitor'), root = ctx.moduleRoot('capacitor'), targets = platforms(ctx)
   if (!prepared) {
     for (const platform of targets) await ctx.guard(root, platform)
@@ -65,6 +69,9 @@ export async function capacitorOpen(ctx: Context, selected?: string) {
   }
 }
 export async function capacitorPrepare(ctx: Context) {
+  return withLock(ctx, 'capacitor prepare', () => prepareNative(ctx))
+}
+async function prepareNative(ctx: Context) {
   const config = ctx.section('capacitor'), root = ctx.moduleRoot('capacitor')
   const targets = platforms(ctx)
   for (const platform of targets) await ctx.guard(root, platform)

@@ -2,6 +2,18 @@
 
 Behavior that consumers can notice. Pin an exact version and read the relevant entry before upgrading.
 
+## 0.15.0
+
+- Added `release <name>` and the `release.targets` section: one target through lock, preflight, bump, prepare, build, verify, publish and finalize, with built-in kinds `android-internal`, `ios-testflight`, `vscode` and `custom`. Projects add `before`/`after` steps on any stage and can replace bump, prepare, build and publish; a target can require `--acknowledge <name>`. A destination with an unknown outcome is not sent to again without `--resume --accepted <destination>` or `--resume --force`.
+- Added a project lock (`.rds/lock`) for commands that change versions, native files or build outputs. It is freed on SIGINT, SIGTERM and exit. **Behavior change:** a second such command on the same project now fails instead of running alongside.
+- Added build records (`<artifact>.rds.json`). **Behavior change:** `store upload-build` and the `internal` lane of `store run` upload only an artifact that `rds android build` or `rds store archive` recorded for the same environment and that is unchanged. A bundle built another way must be built with rds.
+- Added `store archive` (iOS `.ipa` without upload), `store upload-build --artifact`, `store.ipa` and `store.hooks.verifyArtifact`. **Behavior change:** the shared iOS `internal` lane only uploads; `upload-build` archives first when no `--artifact` is given.
+- Added `store preflight`: key, signing inputs, Ruby and whether the next version code or build number is already on the store.
+- Added `protectedEnv`: listed variables reach only the named tools or a release step that asks for them. Added `android.signing` (upload signing inputs from the environment or a properties file, given to Gradle only, `--signing-properties-file`) and `store.requireExternalCredentials`. **Behavior change:** none unless configured.
+- Added `artifactChecks` with `artifact check`, and the read-only `doctor`.
+- Added `vscode publish --artifact`. **Behavior change:** after a failed publish with `--bump`, rds asks the registry; the bumped version stays when it has it or cannot be asked, instead of being restored.
+- Not tested: real Gradle signing, Fastlane lanes, store queries or uploads through the new code, `store archive` and the split iOS upload on macOS, and registry queries against the real Marketplace or Open VSX. The tests use a fake runner and synthetic projects; the shared Fastfile was only syntax-checked.
+
 ## 0.14.1
 
 - Fixed `capacitor sync` for iOS on Windows leaving backslashes in the `path:` values of `ios/App/CapApp-SPM/Package.swift`, which Swift cannot parse. After Capacitor runs for iOS (`sync`, `copy`, and the syncs of `prepare`, `run` and `live`; also when Capacitor fails), rds rewrites those values with forward slashes, before `afterSync` and `verify`. **Behavior change:** that file is now written by rds after Capacitor, so a hook that normalized it is no longer needed. Not tested: opening or building the synced project in Xcode.

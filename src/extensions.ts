@@ -5,6 +5,8 @@ import { archiveDirectory } from './files.js'
 import { unattended } from './interaction.js'
 import { bumpNpmVersion, type UndoBump } from './npm-version.js'
 import { inside, outputPath, requireValue, writeChanged } from './runtime.js'
+import { announceArtifact } from './artifact.js'
+import { withLock } from './lock.js'
 import type { Context } from './context.js'
 
 // What `vsce package` stops to ask about. It answers "yes" by itself when its output is not a terminal, so rds has to look first.
@@ -20,7 +22,25 @@ async function packagingWarnings(root: string, license: boolean): Promise<string
   return found
 }
 
+/** Whether a registry lists this version: `true`, `false`, or `undefined` when it cannot be asked. */
+export async function published(ctx: Context, registry: 'marketplace' | 'openvsx', root: string, id: string, version: string): Promise<boolean | undefined> {
+  try {
+    if (registry === 'marketplace') {
+      const { stdout } = await ctx.run('vsce', ['show', id, '--json'], { cwd: root, capture: true, label: 'Ask the Marketplace which versions it has', input: 'n\n' })
+      const versions = JSON.parse(stdout)?.versions
+      return Array.isArray(versions) ? versions.some((entry: { version?: unknown }) => entry?.version === version) : undefined
+    }
+    const { stdout } = await ctx.run('ovsx', ['get', id, '--versionRange', version, '--metadata'], { cwd: root, capture: true, label: 'Ask Open VSX for this version' })
+    return JSON.parse(stdout.slice(stdout.indexOf('{')))?.version === version ? true : undefined
+  } catch (error) {
+    const output = (error as { output?: string }).output ?? ''
+    return registry === 'openvsx' && /has no published version/iu.test(output) ? false : undefined
+  }
+}
 export async function vscode(ctx: Context, action: string) {
+  return withLock(ctx, `vscode ${action}`, () => vscodeCommand(ctx, action))
+}
+async function vscodeCommand(ctx: Context, action: string) {
   const config = ctx.section('vscode'), root = ctx.moduleRoot('vscode')
   const registry = ctx.choice('registry', ['marketplace', 'openvsx', 'all'], 'all')
   const approved = ctx.boolean('yes'), alone = unattended(ctx)
@@ -32,9 +52,20 @@ export async function vscode(ctx: Context, action: string) {
   // If vsce still asks something (such as a missing token), this answers "no" instead of leaving it waiting.
   const refuse = alone ? { input: 'n\n' } : {}
   if (action === 'publish') await ctx.guard(root)
+  const given = ctx.string('artifact')
+  if (given) {
+    // Publish a VSIX that was already packaged: nothing is built or bumped.
+    requireValue(action === 'publish' && !ctx.string('bump'), '--artifact publishes an existing VSIX; it takes no --bump')
+    const path = inside(ctx.root, given)
+    requireValue(ctx.dryRun || existsSync(path), 'The VSIX named by --artifact was not found')
+    if (registry !== 'openvsx') await ctx.run('vsce', ['publish', '--packagePath', path], { cwd: root, label: 'Publish VSIX to Marketplace', tool: 'vsce', ...refuse })
+    if (registry !== 'marketplace') await ctx.run('ovsx', ['publish', path], { cwd: root, label: 'Publish same VSIX to Open VSX', tool: 'ovsx' })
+    return
+  }
   // Before any version bump. A prepare hook may create the license file, so with hooks that one is checked only afterwards.
   await checkWarnings(!config.prepare?.length)
-  let undo: UndoBump | undefined, accepted = false
+  let undo: UndoBump | undefined, acceptedBy = ''
+  let attempted: { registry: 'marketplace' | 'openvsx'; id: string; version: string } | undefined
   try {
     if (action === 'publish') {
       const bump = ctx.string('bump')
@@ -55,14 +86,26 @@ export async function vscode(ctx: Context, action: string) {
     if (approved) args.push('--allow-missing-repository', '--allow-star-activation', '--skip-license')
     await ctx.run('vsce', args, { cwd: root, label: 'Package one VSIX', ...refuse })
     requireValue(ctx.dryRun || existsSync(path), 'VSCE did not produce the configured VSIX')
+    if (action !== 'publish') await announceArtifact(path)
     if (action === 'publish') {
-      if (registry !== 'openvsx') { await ctx.run('vsce', ['publish', '--packagePath', path], { cwd: root, label: 'Publish VSIX to Marketplace', ...refuse }); accepted = !ctx.dryRun }
-      if (registry !== 'marketplace') await ctx.run('ovsx', ['publish', path], { cwd: root, label: 'Publish same VSIX to Open VSX' })
+      const id = `${manifest.publisher}.${manifest.name}`, version = manifest.version as string
+      if (registry !== 'openvsx') {
+        attempted = { registry: 'marketplace', id, version }
+        await ctx.run('vsce', ['publish', '--packagePath', path], { cwd: root, label: 'Publish VSIX to Marketplace', tool: 'vsce', ...refuse }); acceptedBy = ctx.dryRun ? '' : 'Marketplace'; attempted = undefined
+      }
+      if (registry !== 'marketplace') {
+        attempted = { registry: 'openvsx', id, version }
+        await ctx.run('ovsx', ['publish', path], { cwd: root, label: 'Publish same VSIX to Open VSX', tool: 'ovsx' }); acceptedBy = ctx.dryRun ? '' : 'Open VSX'; attempted = undefined
+      }
     }
   } catch (error) {
     if (undo) {
-      // Once the Marketplace took the version, going back would make a re-run fail with "already published".
-      if (accepted) ctx.log('[rds] The Marketplace already has this version, so the bumped version stays. Publish the other registry without --bump to finish.')
+      // A failed publish call does not prove the registry refused the upload, so ask it before going back.
+      const state = acceptedBy ? true : attempted ? await published(ctx, attempted.registry, root, attempted.id, attempted.version) : false
+      const holder = acceptedBy || (attempted?.registry === 'openvsx' ? 'Open VSX' : 'Marketplace')
+      // Once a registry took the version, going back would make a re-run fail with "already published".
+      if (state === true) ctx.log(`[rds] The ${holder} already has this version, so the bumped version stays. Publish the other registry without --bump to finish.`)
+      else if (state === undefined) ctx.log('[rds] Whether the registry accepted this version is unknown, so the bumped version stays. Check the registry, then publish without --bump if it is missing.')
       else { await undo(); ctx.log('[rds] The publish failed, so package.json and the npm lockfiles were restored to their previous version') }
     }
     throw error

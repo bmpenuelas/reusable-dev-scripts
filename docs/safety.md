@@ -57,6 +57,10 @@ Configured production verification hooks execute before protected mutations. Kee
 
 Tools receive `CI=true` and no terminal, which makes some of them, Wrangler in particular, answer their own questions. `rds` checks the questions it knows about in its own commands, as verified against the tool versions current when this was written; a newer tool can add a question `rds` does not know. `exec`, `platformio` and hooks are not checked at all, so review what they run before making a job unattended.
 
+## Releases
+
+`rds release` publishes. It is one target per run, never retries a destination whose outcome is unknown, and never rolls a version back after a publish was attempted. The project lock, the protected-environment guard and the build record check cannot be configured away; project steps run with the project's own authority, so review them like any hook. `--force` sends again to a destination whose outcome is unknown, and `--accepted` records your own statement that it arrived: use either only after looking there. Build records and release state in `.rds/` are local bookkeeping, not signed evidence.
+
 ## Dry-run
 
 `--dry-run` skips subprocess execution and toolkit file writes. It still loads configuration and can read/validate inputs; an MJS config can execute arbitrary code during import. Treat configurations and catalogue imports as trusted code.
@@ -69,6 +73,8 @@ Dry-run logs intentionally omit argv, environment values and stdin. The internal
 - Cloudflare secret upload requires a filename and explicit name allowlist. It sends JSON on stdin instead of appending values to process arguments.
 - rds's own step logs omit secret values and raw spawn errors. External tools, lifecycle scripts and hooks can emit their own output; review their behavior.
 - Never place credentials in hook argv or publish full invocation plans.
+- `protectedEnv` and the `android.signing` variables are removed from the environment of every child that does not need them. See [configuration](configuration.md#keep-secrets-from-other-tools).
+- Signing inputs from a properties file are passed to Gradle in its environment and never printed.
 - Do not automatically collect `.env` files, key material, caches, local configs, personal workspace notes, or release artifacts into the repository.
 
 ## Files and tools

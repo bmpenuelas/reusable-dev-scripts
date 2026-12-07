@@ -2,6 +2,9 @@ import { existsSync } from 'node:fs'
 import { join, delimiter } from 'node:path'
 import { inside, requireValue } from './runtime.js'
 import { requireAndroidKind, resolveBuildSettings } from './build-settings.js'
+import { forgetArtifact, recordArtifact } from './artifact.js'
+import { withLock } from './lock.js'
+import { androidSigningInputs } from './signing-inputs.js'
 import type { Context } from './context.js'
 
 export function androidEnvironment(ctx: Context): NodeJS.ProcessEnv {
@@ -27,6 +30,9 @@ export function androidMapping(ctx: Context): string {
 }
 /** `env` adds variables for the Gradle run (an Expo app variant, for example). */
 export async function androidBuild(ctx: Context, tasks: string[] = [], debug = false, env: NodeJS.ProcessEnv = {}, forced?: { configuration: 'debug' | 'release'; format: 'apk' | 'aab' }) {
+  return withLock(ctx, 'android build', () => gradleBuild(ctx, tasks, debug, env, forced))
+}
+async function gradleBuild(ctx: Context, tasks: string[], debug: boolean, env: NodeJS.ProcessEnv, forced?: { configuration: 'debug' | 'release'; format: 'apk' | 'aab' }) {
   await ctx.guard(androidRoot(ctx), 'android')
   const configuration = forced?.configuration ?? (debug ? 'debug' : ctx.choice('configuration', ['debug', 'release'], 'release'))
   const format = forced?.format ?? (debug ? 'apk' : ctx.choice('format', ['apk', 'aab'], 'aab'))
@@ -41,10 +47,15 @@ export async function androidBuild(ctx: Context, tasks: string[] = [], debug = f
   const properties = resolveBuildSettings(ctx.config, 'android', [configuration, ...(kind ? [kind] : [])]).map(entry => `-P${entry}`)
   if (properties.length) ctx.log(`${ctx.dryRun ? '[plan]' : '[rds]'} Gradle properties: ${properties.join(' ')}`)
   const args = [...(ctx.boolean('clean') ? ['clean'] : []), ...properties, ...(tasks.length ? tasks : [`:${module}:${format === 'apk' ? 'assemble' : 'bundle'}${suffix}`])]
-  await ctx.run(process.platform === 'win32' ? join(root, 'gradlew.bat') : './gradlew', args, { cwd: root, env: { ...androidEnvironment(ctx), ...env }, label: 'Android Gradle build' })
+  const signed = configuration === 'release' && ctx.config.android?.signing !== undefined
+  if (signed && ctx.dryRun) ctx.log('[plan] Android signing inputs are read from the environment or a properties file (not in a dry run)')
+  const signing = signed && !ctx.dryRun ? await androidSigningInputs(ctx) : undefined
   const artifact = artifacts(ctx, configuration, format)
+  if (!tasks.length) await forgetArtifact(ctx, artifact)
+  await ctx.run(process.platform === 'win32' ? join(root, 'gradlew.bat') : './gradlew', args, { cwd: root, env: { ...androidEnvironment(ctx), ...env, ...signing }, label: 'Android Gradle build', tool: 'gradle' })
   if (!tasks.length) {
     requireValue(ctx.dryRun || existsSync(artifact), 'Gradle completed without producing the configured artifact')
+    await recordArtifact(ctx, artifact, { platform: 'android', configuration, ...(kind ? { kind } : {}) })
     ctx.log(`${ctx.dryRun ? '[plan]' : '[rds]'} Artifact: ${artifact}`)
     // Release builds also leave the files a store console accepts for deobfuscation and crash symbolication; report the ones that exist.
     if (configuration === 'release' && !ctx.dryRun) for (const [label, path] of [['R8 mapping', androidMapping(ctx)], ['Native debug symbols', inside(root, `${module}/build/outputs/native-debug-symbols/release/native-debug-symbols.zip`)]] as const) if (existsSync(path)) ctx.log(`[rds] ${label}: ${path}`)

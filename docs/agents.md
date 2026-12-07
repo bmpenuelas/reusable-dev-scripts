@@ -39,6 +39,7 @@ State the module, old alias, new command, retained local hooks, and verification
 - Preserve environment/backend/frontend allowlists and platform-specific build outputs. Do not copy a backend secret into a frontend environment mapping.
 - Preserve explicit version increments. Never add a bump to a retry operation.
 - Avoid recursive aliases/hooks and avoid duplicate native sync/build steps.
+- When replacing a release script with `release.targets`, list every guard it had (credential locations, which process sees secrets, approvals, checks before and after the build) and show where each one is now. Stop and ask if one cannot be kept.
 
 ### Verify
 

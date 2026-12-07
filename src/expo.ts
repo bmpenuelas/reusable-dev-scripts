@@ -6,6 +6,7 @@ import { androidBuild, androidEnvironment, androidInstall } from './android.js'
 import { lanAddress } from './network.js'
 import { METRO_DEFAULT_PORT, describeMetro, probeMetro, sameProject, type MetroProbe } from './metro.js'
 import { nativeVersion } from './versions.js'
+import { withLock } from './lock.js'
 import { bumpNpmVersion } from './npm-version.js'
 import { images, assetCopyPlan, assetCopies } from './images.js'
 import { fingerprint, stampMatches, writeStamp } from './prepare.js'
@@ -98,6 +99,9 @@ export async function expoExport(ctx: Context) {
 
 /** Generate ios/ and android/ from the app config (Continuous Native Generation). Pods are installed only on macOS. */
 export async function expoPrebuild(ctx: Context, selected?: ExpoPlatform[], prepared = false) {
+  return withLock(ctx, 'expo prebuild', () => prebuild(ctx, selected, prepared))
+}
+async function prebuild(ctx: Context, selected: ExpoPlatform[] | undefined, prepared: boolean) {
   const config = expo(ctx), root = ctx.moduleRoot('expo')
   requireValue((config.workflow ?? 'managed') === 'managed', 'expo.workflow is bare: the native projects are committed and rds does not regenerate them')
   const platforms = selected ?? expoPlatforms(ctx, NATIVE)
@@ -217,7 +221,7 @@ export async function expoBuild(ctx: Context) {
     requireValue(!ctx.flags.format && !ctx.flags.configuration, '--format and --configuration belong to local builds; EAS takes them from the build profile')
     const args = ['build', '--platform', platform, '--profile', easProfile(ctx, 'buildProfiles', 'profile'), ...easArgs(ctx), ...(ctx.boolean('local') ? ['--local'] : [])]
     if (ctx.flags.output) args.push('--output', outputPath(ctx.root, ctx.string('output')))
-    await ctx.run('eas', args, { cwd: root, env: variables(ctx, [platform]), label: `EAS build ${platform}${ctx.boolean('local') ? ' (local)' : ''}` })
+    await ctx.run('eas', args, { tool: 'eas', cwd: root, env: variables(ctx, [platform]), label: `EAS build ${platform}${ctx.boolean('local') ? ' (local)' : ''}` })
     return
   }
   requireValue(!ctx.boolean('local') && !ctx.flags.profile && !ctx.flags.output, '--local, --profile and --output belong to --provider eas')
@@ -235,7 +239,7 @@ export async function expoSubmit(ctx: Context) {
   await prepare(ctx)
   const source = ctx.flags.artifact ? ['--path', inside(ctx.root, ctx.string('artifact'))] : ['--latest']
   if (ctx.flags.artifact) requireValue(ctx.dryRun || existsSync(source[1]!), 'The --artifact file does not exist')
-  await ctx.run('eas', ['submit', '--platform', platform, '--profile', easProfile(ctx, 'submitProfiles', 'profile'), ...source, ...easArgs(ctx)], { cwd: root, env: variables(ctx, [platform]), label: `EAS submit ${platform}` })
+  await ctx.run('eas', ['submit', '--platform', platform, '--profile', easProfile(ctx, 'submitProfiles', 'profile'), ...source, ...easArgs(ctx)], { tool: 'eas', cwd: root, env: variables(ctx, [platform]), label: `EAS submit ${platform}` })
 }
 
 /** Publish an over-the-air update (EAS Update) to the environment's channel. */
@@ -246,7 +250,7 @@ export async function expoUpdate(ctx: Context) {
   await ctx.guard(root)
   await prepare(ctx)
   const args = ['update', '--channel', easProfile(ctx, 'channels', 'channel'), '--message', message, '--platform', platforms.length === 1 ? platforms[0]! : 'all', ...easArgs(ctx)]
-  await ctx.run('eas', args, { cwd: root, env: variables(ctx, platforms), label: `EAS update (${platforms.join(', ')})` })
+  await ctx.run('eas', args, { tool: 'eas', cwd: root, env: variables(ctx, platforms), label: `EAS update (${platforms.join(', ')})` })
 }
 
 /** The app.json fields rds owns. Dynamic `app.config.*` receives them as its `config` argument. */
@@ -267,6 +271,9 @@ export function syncAppJson(source: string, version: string, build: number, iosB
 
 /** Copy the package version and its derived build number into app.json; `--check` verifies, `--bump` raises the version first. */
 export async function expoVersions(ctx: Context) {
+  return ctx.boolean('check') ? writeExpoVersions(ctx) : withLock(ctx, 'expo versions', () => writeExpoVersions(ctx))
+}
+async function writeExpoVersions(ctx: Context) {
   const config = expo(ctx), root = ctx.moduleRoot('expo')
   const manifest = config.packageJson ?? join(config.root ?? '.', 'package.json'), bump = ctx.string('bump'), check = ctx.boolean('check')
   const platform = ctx.choice('platform', ['android', 'ios', 'all'], 'all'), iosBump = ctx.boolean('bump-build')

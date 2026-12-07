@@ -2,7 +2,13 @@ import { defineConfig } from 'reusable-dev-scripts'
 export default defineConfig({
   version: 1,
   capacitor: { platforms: ['android', 'ios'] },
-  android: { appId: 'com.example.app' },
+  android: {
+    appId: 'com.example.app',
+    // Read by your build.gradle; passed to Gradle only. The keystore stays outside the project.
+    signing: { variables: { storeFile: 'UPLOAD_STORE_FILE', storePassword: 'UPLOAD_STORE_PASSWORD', keyAlias: 'UPLOAD_KEY_ALIAS', keyPassword: 'UPLOAD_KEY_PASSWORD' }, requireExternal: true },
+  },
+  // `rds release android --env staging` and `rds release ios --env staging`.
+  release: { targets: { android: { kind: 'android-internal', bump: 'patch' }, ios: { kind: 'ios-testflight', bump: 'patch', testflightOnly: true } } },
   store: {
     root: 'store',
     locales: [{ app: 'en', android: 'en-US', ios: 'en-US' }, { app: 'es', android: 'es-ES', ios: 'es-ES' }],

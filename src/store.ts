@@ -4,7 +4,10 @@ import { dirname, join, relative, delimiter, isAbsolute, resolve } from 'node:pa
 import { fileURLToPath } from 'node:url'
 import { createStoreMetadata } from '../support/store/metadata.mjs'
 import { artifacts, androidMapping } from './android.js'
-import { nativeVersion } from './versions.js'
+import { nativeVersion, plannedVersion } from './versions.js'
+import { announceArtifact, forgetArtifact, recordArtifact, verifyArtifact } from './artifact.js'
+import { withLock } from './lock.js'
+import { androidSigningInputs, credentialFile } from './signing-inputs.js'
 import { resolveBuildSettings } from './build-settings.js'
 import { inside, outputPath, requireValue, writeChanged } from './runtime.js'
 import type { Context } from './context.js'
@@ -14,7 +17,7 @@ const cli = fileURLToPath(new URL('../bin/rds.mjs', import.meta.url))
 export function storeCredentialPath(ctx: Context, filename: string): string {
   // Explicit exception for references passed to Fastlane, never output paths.
   // No key content is opened, copied or logged by configuration/dry-run.
-  if (ctx.config.store?.allowExternalCredentials && isAbsolute(filename)) return resolve(filename)
+  if ((ctx.config.store?.allowExternalCredentials || ctx.config.store?.requireExternalCredentials) && isAbsolute(filename)) return resolve(filename)
   return ctx.path(filename)
 }
 // The variables and default files (under the store root) that support/store/Fastfile also reads.
@@ -47,6 +50,12 @@ export function storeSettings(ctx: Context) {
   const metadata = createStoreMetadata({ root: ctx.root, locales, defaults, devices: config.iosDevices ?? { iphone: true, ipad: false, watch: false }, appLocales: config.appLocales, versionPackage: ctx.path(config.versionPackage ?? 'package.json'), log: ctx.log, safePath: (path: string) => outputPath(ctx.root, relative(ctx.root, path)) })
   return { config, root, locales, metadata, paths: metadata.createPaths(root) }
 }
+/** The configured store key as an existing file; with `store.requireExternalCredentials`, one outside the project. */
+export async function storeKeyFile(ctx: Context, platform: StorePlatform): Promise<string> {
+  const key = storeKey(ctx, platform)
+  requireValue(key, missingKey(ctx, platform))
+  return credentialFile(ctx, storeKeys[platform].label, key, ctx.config.store?.requireExternalCredentials === true)
+}
 async function checkStore(ctx: Context, platform: string, scope = ctx.string('scope', 'all'), strict = ctx.boolean('strict')) {
   const settings = storeSettings(ctx)
   const result = await settings.metadata.runCheck({ platform, scope, strict, 'all-locales': ctx.boolean('all-locales') }, settings.paths)
@@ -59,7 +68,15 @@ function rubyBinary(): string {
   }
   return 'ruby'
 }
+/** The archived .ipa: `--artifact`, else `store.ipa`, else release/ios/App.ipa. */
+export function ipaPath(ctx: Context): string {
+  return ctx.path(ctx.string('artifact') || (ctx.config.store?.ipa ?? 'release/ios/App.ipa').replaceAll('{env}', ctx.environment))
+}
+const CHANGING = ['archive', 'upload-build', 'run']
 export async function store(ctx: Context, action: string, forwarded: string[]) {
+  return CHANGING.includes(action) ? withLock(ctx, `store ${action}`, () => storeCommand(ctx, action, forwarded)) : storeCommand(ctx, action, forwarded)
+}
+async function storeCommand(ctx: Context, action: string, forwarded: string[]) {
   const settings = storeSettings(ctx), { config, root, metadata, paths } = settings
   const platform = ctx.choice('platform', ['android', 'ios', 'all'], action === 'check' || action === 'scaffold' || action === 'changelog' || action === 'verify' ? 'all' : 'android')
   if (action === 'check') { if (!ctx.dryRun) await checkStore(ctx, platform); return }
@@ -97,7 +114,20 @@ export async function store(ctx: Context, action: string, forwarded: string[]) {
   }
   let args: string[], lanes: string[][] | undefined
   let scope = 'all', uploading = false
-  if (action === 'run') {
+  if (action === 'archive') {
+    requireValue(platform === 'ios', 'store archive builds the iOS .ipa; use --platform ios (Android bundles come from rds android build)')
+    args = [platform, 'archive', ...(ctx.boolean('testflight-only') ? ['testflight_only:true'] : [])]
+  } else if (action === 'preflight') {
+    requireValue(platform !== 'all', 'Select one store platform')
+    const bump = ctx.string('bump'), given = ctx.string('version-code')
+    requireValue(!(bump && given), 'Use --bump or --version-code, not both')
+    requireValue(!given || /^[1-9]\d{0,9}$/u.test(given), '--version-code must be a positive integer')
+    requireValue(platform !== 'ios' || process.platform === 'darwin' || ctx.dryRun, 'Building a TestFlight IPA requires macOS/Xcode')
+    if (platform === 'android' && ctx.config.android?.signing && !ctx.dryRun) await androidSigningInputs(ctx)
+    if (!ctx.dryRun) await storeKeyFile(ctx, platform as StorePlatform)
+    const planned = ctx.dryRun ? { version: '<version>', build: 0 } : await plannedVersion(ctx, platform as StorePlatform, bump)
+    args = [platform, 'preflight', `version_code:${given || planned.build}`, `version:${planned.version}`]
+  } else if (action === 'run') {
     requireValue(forwarded.length > 0, 'Use store run -- lanes or store run -- <android|ios> <lane>')
     if (forwarded[0] === 'lanes') requireValue(forwarded.length === 1, 'lanes takes no arguments')
     else {
@@ -156,10 +186,20 @@ export async function store(ctx: Context, action: string, forwarded: string[]) {
     return active.includes(name) ? storeKey(ctx, name) : configured ? storeCredentialPath(ctx, configured) : undefined
   }
   const playKey = keyFor('android'), appleKey = keyFor('ios')
-  if (args[1] === 'internal' && chosen === 'ios') requireValue(process.platform === 'darwin' || ctx.dryRun, 'Building a TestFlight IPA requires macOS/Xcode')
+  const build = args[1] === 'internal', testflightOnly = args.includes('testflight_only:true')
+  const artifact = !(build || args[1] === 'archive') ? undefined : chosen === 'ios' ? ipaPath(ctx) : ctx.string('artifact') ? ctx.path(ctx.string('artifact')) : artifacts(ctx, 'release', 'aab')
+  // An iOS upload without --artifact archives first, then uploads exactly what that produced.
+  const archiving = chosen === 'ios' && (args[1] === 'archive' || (build && !ctx.string('artifact')))
+  if (build && chosen === 'ios') requireValue(process.platform === 'darwin' || ctx.dryRun, 'Uploading to TestFlight requires macOS')
+  if (archiving) requireValue(process.platform === 'darwin' || ctx.dryRun, 'Building a TestFlight IPA requires macOS/Xcode')
+  if (args[1] === 'archive') await ctx.guard(root)
   if (uploading) { await ctx.guard(root); if (!ctx.dryRun && args[1] !== 'internal') await checkStore(ctx, chosen, scope, true); await ctx.hooks(config.hooks?.beforeUpload, ctx.root, chosen) }
-  if (chosen === 'ios' && args[0] !== 'lanes') { requireValue(config.iosId, 'Configure store.iosId'); requireValue(appleKey, missingKey(ctx, 'ios')) }
+  if (chosen === 'ios' && args[0] !== 'lanes') { requireValue(config.iosId, 'Configure store.iosId'); requireValue(appleKey || args[1] === 'archive', missingKey(ctx, 'ios')) }
   if (chosen === 'android' && args[0] !== 'lanes') { requireValue(config.androidId, 'Configure store.androidId'); requireValue(playKey, missingKey(ctx, 'android')) }
+  if (config.requireExternalCredentials && !ctx.dryRun && args[0] !== 'lanes') for (const lane of lanes ?? [args]) {
+    const name = lane[0] as StorePlatform, key = name === 'android' ? playKey : appleKey
+    if (key) await credentialFile(ctx, storeKeys[name].label, key, true)
+  }
   const cache = outputPath(ctx.root, '.rds/store'), wrapper = outputPath(ctx.root, '.rds/store/fastlane/Fastfile')
   if (!ctx.dryRun) { await mkdir(dirname(wrapper), { recursive: true }); await writeChanged(wrapper, `import ${JSON.stringify(join(support, 'Fastfile'))}\n`) }
   const ruby = rubyBinary(), selected = ruby === 'ruby' ? undefined : dirname(ruby)
@@ -174,7 +214,7 @@ export async function store(ctx: Context, action: string, forwarded: string[]) {
     RDS_IOS_BUILD_SETTINGS: JSON.stringify(resolveBuildSettings(ctx.config, 'ios', [args.includes('testflight_only:true') ? 'testflight-only' : 'release'])),
     RDS_DEFAULT_IOS_LOCALE: config.defaultLocales?.ios ?? config.defaultLocale ?? settings.locales[0]!.apple,
     RDS_IOS_PROJECT: ctx.path(config.iosProject ?? join(ctx.config.capacitor?.root ?? '.', 'ios/App/App.xcodeproj')),
-    RDS_ANDROID_AAB: artifacts(ctx, 'release', 'aab'), RDS_ANDROID_MAPPING: androidMapping(ctx),
+    RDS_ANDROID_AAB: chosen === 'android' && artifact ? artifact : artifacts(ctx, 'release', 'aab'), RDS_ANDROID_MAPPING: androidMapping(ctx), RDS_IOS_IPA: ipaPath(ctx),
     ...(playKey ? { SUPPLY_JSON_KEY: playKey } : {}), ...(appleKey ? { APP_STORE_CONNECT_API_KEY_PATH: appleKey } : {}),
     ...(config.androidId ? { SUPPLY_PACKAGE_NAME: config.androidId } : {}), ...(selected ? { PATH: selected + delimiter + (process.env.PATH ?? '') } : {})
   }
@@ -183,9 +223,22 @@ export async function store(ctx: Context, action: string, forwarded: string[]) {
   try { await ctx.run(ruby, ['-S', 'bundle', 'check'], { cwd: cache, env, capture: true, label: 'Check pinned Fastlane gems' }) }
   catch { await ctx.run(ruby, ['-S', 'bundle', 'install'], { cwd: cache, env, label: 'Install pinned Fastlane gems' }) }
   // Several lanes (verify on every store) all run so that one store's difference does not hide the other's.
+  const fastlane = (lane: string[], label = 'Run shared Fastlane lane') => ctx.run(ruby, ['-S', 'bundle', 'exec', 'fastlane', ...lane], { cwd: cache, env, label, tool: 'fastlane' })
+  if (archiving) {
+    await forgetArtifact(ctx, artifact!)
+    await fastlane([chosen, 'archive', ...args.slice(2).filter(option => option.startsWith('testflight_only:'))], 'Archive the iOS app')
+    requireValue(ctx.dryRun || existsSync(artifact!), 'Xcode completed without producing the configured .ipa')
+    await recordArtifact(ctx, artifact!, { platform: 'ios', configuration: 'release', testflightOnly })
+    if (args[1] === 'archive') { await announceArtifact(artifact!); ctx.log(`${ctx.dryRun ? '[plan]' : '[rds]'} Artifact: ${artifact}`); return }
+  }
+  if (build) {
+    await ctx.hooks(config.hooks?.verifyArtifact, ctx.root, chosen, {}, { artifact: artifact! })
+    // Last, so a hook cannot swap the file between its check and the upload.
+    if (!ctx.dryRun) await verifyArtifact(ctx, artifact!, { platform: chosen, testflightOnly })
+  }
   const failed: string[] = []
   for (const lane of lanes ?? [args]) {
-    try { await ctx.run(ruby, ['-S', 'bundle', 'exec', 'fastlane', ...lane], { cwd: cache, env, label: 'Run shared Fastlane lane' }) }
+    try { await fastlane(lane) }
     catch (error) { if (!lanes || lanes.length === 1) throw error; failed.push(lane[0]!) }
   }
   requireValue(!failed.length, `Store verification failed for: ${failed.join(', ')}`)

@@ -3,6 +3,7 @@ import { inside, requireValue, runProcess } from './runtime.js'
 import { validateCommand } from './config.js'
 import { interactionMode, type Interaction } from './interaction.js'
 import { expandLanAddress } from './network.js'
+import { scopeEnvironment, type Receiver } from './secret-scope.js'
 import type { MediaHost } from './media-render.js'
 import type { Command, Config, Flags, Invocation, Runner } from './types.js'
 
@@ -23,6 +24,10 @@ export class Context {
   /** Browser access for the media commands; tests inject a fake, otherwise the project's own Playwright is used. */
   mediaHost?: MediaHost
   readonly plan: Invocation[] = []
+  /** Set while this process holds the project lock, so nested rds commands inherit it. */
+  lockToken?: string
+  /** Set by SIGINT or SIGTERM while the lock is held: no further step starts. */
+  interrupted = false
   /** Set by the executable boundary, not by programmatic workflow consumers. */
   resultBannerOwner = false
   constructor(public root: string, public config: Config, public flags: Flags, public runner: Runner = runProcess, public log: (message: string) => void = console.log) {
@@ -55,12 +60,19 @@ export class Context {
   choice(name: string, choices: readonly string[], fallback: string): string { const value = this.string(name, fallback); requireValue(choices.includes(value), `--${name} must be ${choices.join(', ')}`); return value }
   path(path = '.'): string { return inside(this.root, path) }
   section<T extends keyof Config>(key: T): NonNullable<Config[T]> { const value = this.config[key]; requireValue(value, `Configure ${key} in reusable-dev-scripts.config.mjs first`); return value as NonNullable<Config[T]> }
-  async run(command: string, args: string[], options: Partial<Omit<Invocation, 'command' | 'args'>> = {}) {
+  /** This process's environment as a child may see it: protected variables are removed unless the receiver is entitled to them. */
+  childEnvironment(env: NodeJS.ProcessEnv = {}, receiver: Receiver = {}): NodeJS.ProcessEnv {
+    return scopeEnvironment(this.config, { ...process.env, ...env }, receiver)
+  }
+  async run(command: string, args: string[], options: Partial<Omit<Invocation, 'command' | 'args'>> & Receiver & { /** `rds exec` and `platformio` forward the caller's own command, so nothing is removed. */ passthrough?: boolean } = {}) {
+    requireValue(!this.interrupted, 'Interrupted')
+    const { tool, secrets, passthrough, ...given } = options
     // A detached program is a window opened for the user to work in (dev tabs), so it stays interactive.
     const silent = this.interaction === 'never' && !options.detached
     // CI=true is what Wrangler, Capacitor, Fastlane and other tools read as "do not ask".
     const mode: NodeJS.ProcessEnv = silent ? { CI: 'true', RDS_NON_INTERACTIVE: '1' } : this.flags.interactive ? { RDS_NON_INTERACTIVE: '0' } : {}
-    const invocation = { command, args, cwd: options.cwd ?? this.root, ...options, ...(silent ? { closeStdin: true } : {}), env: { ...process.env, ...options.env, RDS_ENV: this.environment, ...(this.resultBannerOwner ? { RDS_BANNER_OWNER: '1' } : {}), ...mode } }
+    const inherited = passthrough ? { ...process.env, ...given.env } : this.childEnvironment(given.env, { tool, secrets })
+    const invocation = { command, args, cwd: given.cwd ?? this.root, ...given, ...(silent ? { closeStdin: true } : {}), env: { ...inherited, RDS_ENV: this.environment, ...(this.resultBannerOwner ? { RDS_BANNER_OWNER: '1' } : {}), ...(this.lockToken ? { RDS_LOCK_TOKEN: this.lockToken } : {}), ...mode } }
     // The variable must not follow the user into a new window either, however this run was made non-interactive.
     if (options.detached) delete (invocation.env as NodeJS.ProcessEnv).RDS_NON_INTERACTIVE
     this.plan.push(invocation)
@@ -74,10 +86,10 @@ export class Context {
       return [key, expandLanAddress(value.replaceAll('{env}', this.environment).replaceAll('{platform}', platform).replaceAll('{root}', this.root))]
     }))
   }
-  async hooks(commands: Command[] | undefined, cwd: string, platform = '', env: NodeJS.ProcessEnv = {}) {
+  async hooks(commands: Command[] | undefined, cwd: string, platform = '', env: NodeJS.ProcessEnv = {}, tokens: Record<string, string> = {}) {
     for (const command of commands ?? []) {
       validateCommand(command)
-      const expanded = command.map(value => value.replaceAll('{env}', this.environment).replaceAll('{platform}', platform).replaceAll('{root}', this.root))
+      const expanded = command.map(value => value.replaceAll('{env}', this.environment).replaceAll('{platform}', platform).replaceAll('{root}', this.root)).map(value => Object.entries(tokens).reduce((text, [name, replacement]) => text.replaceAll(`{${name}}`, replacement), value))
       await this.run(expanded[0]!, expanded.slice(1), { cwd, env, label: 'Project hook' })
     }
   }

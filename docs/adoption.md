@@ -75,6 +75,8 @@ Keep special transformations local and connect them through documented hooks. A 
 
 **Avoid recursion:** an alias replaced by `rds` must not be called by a hook that the same command executes. Keep `vscode:prepublish` pointing at compilation, not `rds vscode package`.
 
+A release script that bumps, builds, verifies and uploads maps to one [release target](commands.md#releases): its checks become `before`/`after` steps, secrets move to `protectedEnv` and `android.signing`, and its own lock and retry logic can go. Compare the dry-run stage list with the old script before deleting it.
+
 ## 5. Verify in increasing order of effect
 
 1. Read per-command `--help` and validate configuration imports.

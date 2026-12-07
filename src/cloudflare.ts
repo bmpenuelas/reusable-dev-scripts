@@ -83,7 +83,7 @@ async function loadSecrets(ctx: Context, target: string, names: string[], file: 
 /** In an explicit interaction mode, creating a missing Worker while uploading secrets needs --yes or an answer. */
 async function requireWorker(ctx: Context, root: string, shared: string[], env: NodeJS.ProcessEnv) {
   if (ctx.interaction === 'default' || ctx.boolean('yes')) return
-  try { await ctx.run('wrangler', ['secret', 'list', ...shared], { cwd: root, env, capture: true, label: 'Check that the Worker exists' }) }
+  try { await ctx.run('wrangler', ['secret', 'list', ...shared], { tool: 'wrangler', cwd: root, env, capture: true, label: 'Check that the Worker exists' }) }
   catch (error) {
     // Any failure counts: a missing Worker, sign-in and network errors are not told apart.
     const unknown = `${error instanceof Error ? error.message : 'Check failed'}: could not confirm that the Worker exists ("wrangler secret list" with the same config shows why)`
@@ -114,11 +114,11 @@ async function workerTool(ctx: Context, action: string, target: CloudflareSettin
     await ctx.hooks(target.prepare, ctx.root)
     const check = ctx.boolean('check'), configured = target.config!.replace(/^\.[\\/]/u, '')
     const config = ['wrangler.jsonc', 'wrangler.json', 'wrangler.toml'].includes(configured) ? [] : ['--config', configured]
-    await ctx.run('wrangler', ['types', ...(target.typesFile ? [target.typesFile] : []), ...(check ? ['--check'] : []), ...config, ...(wranglerEnv ? ['--env', wranglerEnv] : [])], { cwd: root, label: check ? 'Check generated Worker types' : 'Generate Worker types' })
+    await ctx.run('wrangler', ['types', ...(target.typesFile ? [target.typesFile] : []), ...(check ? ['--check'] : []), ...config, ...(wranglerEnv ? ['--env', wranglerEnv] : [])], { tool: 'wrangler', cwd: root, label: check ? 'Check generated Worker types' : 'Generate Worker types' })
   } else if (action === 'check-worker') {
     await ctx.hooks(target.prepare, ctx.root)
     // Wrangler's own --dry-run: it builds and validates the bundle and uploads nothing.
-    await ctx.run('wrangler', ['deploy', '--dry-run', ...shared], { cwd: root, label: 'Build the Worker without deploying' })
+    await ctx.run('wrangler', ['deploy', '--dry-run', ...shared], { tool: 'wrangler', cwd: root, label: 'Build the Worker without deploying' })
   } else if (action === 'seed-d1') {
     const name = database()
     requireValue(target.d1Seed, 'Select a Worker target with d1Seed, the SQL file for the local database')
@@ -126,7 +126,7 @@ async function workerTool(ctx: Context, action: string, target: CloudflareSettin
     requireValue(ctx.dryRun || existsSync(file), 'The d1Seed file does not exist')
     await ctx.hooks(target.prepare, ctx.root)
     // Always --local: this command can never write to the remote database.
-    await ctx.run('wrangler', ['d1', 'execute', name, '--local', '--file', file, ...shared], { cwd: root, label: 'Seed the local D1 database' })
+    await ctx.run('wrangler', ['d1', 'execute', name, '--local', '--file', file, ...shared], { tool: 'wrangler', cwd: root, label: 'Seed the local D1 database' })
   } else if (action === 'backup-d1') {
     const name = database()
     // {timestamp} (UTC, safe in file names) lets every backup get its own file instead of replacing the last one.
@@ -137,13 +137,13 @@ async function workerTool(ctx: Context, action: string, target: CloudflareSettin
     await ctx.hooks(target.prepare, ctx.root)
     const env = await providerEnvironment(ctx, target)
     if (!ctx.dryRun) await mkdir(dirname(output), { recursive: true })
-    await ctx.run('wrangler', ['d1', 'export', name, '--remote', '--output', output, ...shared], { cwd: root, env, label: 'Export the remote D1 database' })
+    await ctx.run('wrangler', ['d1', 'export', name, '--remote', '--output', output, ...shared], { tool: 'wrangler', cwd: root, env, label: 'Export the remote D1 database' })
     ctx.log(`${ctx.dryRun ? '[plan]' : '[rds]'} The export holds database content: keep it out of Git and out of shared folders`)
   } else {
     // migrate-d1 --local
     const name = database()
     await ctx.hooks(target.prepare, ctx.root)
-    await ctx.run('wrangler', ['d1', 'migrations', 'apply', name, '--local', ...shared], { cwd: root, label: 'Apply local D1 migrations' })
+    await ctx.run('wrangler', ['d1', 'migrations', 'apply', name, '--local', ...shared], { tool: 'wrangler', cwd: root, label: 'Apply local D1 migrations' })
   }
 }
 
@@ -222,19 +222,19 @@ export async function cloudflare(ctx: Context, action: string, fetcher: typeof f
   }
   await ctx.hooks(target.prepare, ctx.root)
   const providerEnv = await providerEnvironment(ctx, target)
-  if (action === 'deploy-pages') await ctx.run('wrangler', ['pages', 'deploy', inside(root, target.directory!), '--project-name', target.projectName!, '--branch', branch, ...(target.commitDirty ? ['--commit-dirty=true'] : [])], { cwd: root, env: providerEnv, label: 'Deploy Pages target' })
+  if (action === 'deploy-pages') await ctx.run('wrangler', ['pages', 'deploy', inside(root, target.directory!), '--project-name', target.projectName!, '--branch', branch, ...(target.commitDirty ? ['--commit-dirty=true'] : [])], { tool: 'wrangler', cwd: root, env: providerEnv, label: 'Deploy Pages target' })
   else {
     const shared = ['--config', inside(root, target.config!), ...(wranglerEnv ? ['--env', wranglerEnv] : [])]
     if (action === 'push-secrets') {
       await requireWorker(ctx, root, shared, providerEnv)
-      await ctx.run('wrangler', ['secret', 'bulk', ...shared], { cwd: root, env: providerEnv, input: JSON.stringify(secretValues ?? {}), label: 'Upload allowlisted Worker secrets' })
+      await ctx.run('wrangler', ['secret', 'bulk', ...shared], { tool: 'wrangler', cwd: root, env: providerEnv, input: JSON.stringify(secretValues ?? {}), label: 'Upload allowlisted Worker secrets' })
     }
     else {
       // CI=true makes Wrangler take its preset answer, so only --yes sets it for these two calls.
       const approved = ctx.boolean('yes'), env = approved ? { ...providerEnv, CI: 'true' } : providerEnv
-      if (action === 'migrate-d1') await ctx.run('wrangler', ['d1', 'migrations', 'apply', target.d1Database!, '--remote', ...shared], { cwd: root, env, label: 'Apply remote D1 migrations' })
+      if (action === 'migrate-d1') await ctx.run('wrangler', ['d1', 'migrations', 'apply', target.d1Database!, '--remote', ...shared], { tool: 'wrangler', cwd: root, env, label: 'Apply remote D1 migrations' })
       // Without --yes, --strict aborts on remote conflicts that Wrangler would otherwise overwrite unasked.
-      else await ctx.run('wrangler', ['deploy', ...shared, ...(!approved && unattended(ctx) ? ['--strict'] : [])], { cwd: root, env, label: 'Deploy Worker target' })
+      else await ctx.run('wrangler', ['deploy', ...shared, ...(!approved && unattended(ctx) ? ['--strict'] : [])], { tool: 'wrangler', cwd: root, env, label: 'Deploy Worker target' })
     }
   }
 }

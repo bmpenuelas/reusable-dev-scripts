@@ -32,18 +32,23 @@ import { firmwareSize } from './firmware-size.js'
 import { esp32Ports } from './serial-ports.js'
 import { vendor } from './vendor.js'
 import { bunnyUpdate } from './bunny-update.js'
+import { release } from './release.js'
+import { artifactCheck } from './artifact-check.js'
+import { doctor } from './doctor.js'
 import type { Flags, Runner } from './types.js'
 
 type OptionKind = 'boolean' | 'string'
 const globalOptions: Record<string, OptionKind> = { cwd: 'string', config: 'string', env: 'string', 'dry-run': 'boolean', 'allow-production': 'boolean', banner: 'boolean', 'no-banner': 'boolean', interactive: 'boolean', 'non-interactive': 'boolean', help: 'boolean' }
 const options: Record<string, OptionKind> = Object.fromEntries([
   ...['version-id', 'deployment-id', 'build-id'].map(key => [key, 'string'] as const),
-  ...['platform', 'mode', 'bump', 'host', 'port', 'configuration', 'format', 'device', 'artifact', 'action', 'output', 'input', 'name', 'scope', 'version-code', 'text', 'only', 'track', 'status', 'groups', 'registry', 'arch', 'profile', 'target', 'branch', 'timeout', 'with', 'confirm-host', 'confirm-project', 'secrets-file', 'group', 'assets', 'locales', 'scenes', 'hostinger-target', 'pages-target', 'staple', 'kind', 'identity', 'partitions', 'slot', 'min-free-bytes', 'native-port', 'provider', 'channel', 'message'].map(key => [key, 'string'] as const),
-  ...['open', 'skip-build', 'skip-typecheck', 'check', 'bump-build', 'https', 'skip-sync', 'clean', 'reveal', 'physical', 'replace', 'force', 'guided', 'strict', 'all-locales', 'include-changelogs', 'testflight-only', 'no-dependencies', 'unsigned', 'preflight', 'yes', 'resume', 'keep-pages', 'local', 'reuse-server', 'dev-client', 'clear', 'latest', 'source-maps', 'launch', 'skip-prepare', 'if-changed', 'no-auto', 'no-bundler'].map(key => [key, 'boolean'] as const),
+  ...['platform', 'mode', 'bump', 'host', 'port', 'configuration', 'format', 'device', 'artifact', 'action', 'output', 'input', 'name', 'scope', 'version-code', 'text', 'only', 'track', 'status', 'groups', 'registry', 'arch', 'profile', 'target', 'branch', 'timeout', 'with', 'confirm-host', 'confirm-project', 'secrets-file', 'group', 'assets', 'locales', 'scenes', 'hostinger-target', 'pages-target', 'staple', 'kind', 'identity', 'partitions', 'slot', 'min-free-bytes', 'native-port', 'provider', 'channel', 'message', 'acknowledge', 'accepted', 'signing-properties-file'].map(key => [key, 'string'] as const),
+  ...['open', 'skip-build', 'skip-typecheck', 'check', 'bump-build', 'https', 'skip-sync', 'clean', 'reveal', 'physical', 'replace', 'force', 'guided', 'strict', 'all-locales', 'include-changelogs', 'testflight-only', 'no-dependencies', 'unsigned', 'preflight', 'yes', 'resume', 'keep-pages', 'local', 'reuse-server', 'dev-client', 'clear', 'latest', 'source-maps', 'launch', 'skip-prepare', 'if-changed', 'no-auto', 'no-bundler', 'discard', 'no-bump'].map(key => [key, 'boolean'] as const),
   ...Object.entries(globalOptions)
 ])
 export const commands: Record<string, string[]> = {
   exec: [], platformio: [],
+  release: ['resume', 'discard', 'no-bump', 'force', 'accepted', 'acknowledge', 'status', 'signing-properties-file'],
+  'artifact check': ['artifact', 'profile'], doctor: [],
   'skill install': ['output'],
   'vue build': ['mode', 'skip-typecheck'],
   'expo start': ['platform', 'host', 'port', 'dev-client', 'clear'],
@@ -70,7 +75,7 @@ export const commands: Record<string, string[]> = {
   'capacitor check-locales': ['platform'],
   'capacitor register-locales': ['platform'],
   'capacitor screenshots': ['platform', 'action', 'device', 'output', 'input', 'name', 'force', 'guided', 'skip-build', 'mode', 'skip-typecheck'],
-  'android build': ['configuration', 'format', 'kind', 'clean', 'reveal'],
+  'android build': ['configuration', 'format', 'kind', 'clean', 'reveal', 'signing-properties-file'],
   'android start-adb': [],
   'android inspect': ['artifact', 'format'],
   'android install': ['device', 'physical', 'artifact', 'replace', 'launch'],
@@ -78,9 +83,10 @@ export const commands: Record<string, string[]> = {
   'store scaffold': [], 'store check': ['platform', 'scope', 'strict', 'all-locales'],
   'store changelog': ['version-code', 'text', 'force'], 'store export': ['platform', 'output', 'format'],
   'store upload-listing': ['platform', 'only', 'include-changelogs', 'all-locales'],
-  'store upload-build': ['platform', 'track', 'status', 'groups', 'testflight-only', 'all-locales'],
+  'store upload-build': ['platform', 'track', 'status', 'groups', 'testflight-only', 'all-locales', 'artifact'],
+  'store archive': ['platform', 'testflight-only', 'artifact'], 'store preflight': ['platform', 'bump', 'version-code', 'signing-properties-file'],
   'store pull': ['platform'], 'store doctor': ['platform'], 'store verify': ['platform', 'scope', 'version-code'],'store run': [],
-  'vscode package': ['output', 'no-dependencies', 'yes'], 'vscode publish': ['output', 'registry', 'bump', 'no-dependencies', 'yes'],
+  'vscode package': ['output', 'no-dependencies', 'yes'], 'vscode publish': ['output', 'registry', 'bump', 'no-dependencies', 'yes', 'artifact'],
   'electron dev': [], 'electron assets': ['check'], 'electron clean': [], 'electron build': ['platform', 'arch', 'format', 'clean', 'unsigned'],
   'electron notarize': ['artifact', 'staple', 'profile', 'preflight'],
   'electron check-signing-identity': ['identity'],
@@ -130,6 +136,11 @@ const describedHelp: Record<string, string> = {
   'esp32 ports': 'List the USB serial ports (native Espressif USB vs USB-UART bridge), or with --port <flash port> and/or --native-port <port> print the port the firmware output arrives on: a UART bridge waits up to --timeout seconds (default 30) for exactly one native port, --no-auto keeps --port as given. --format text (default) or json.',
   'esp32 check-size': 'Compare a built ESP32 binary with its app partitions: --artifact <firmware.bin> --partitions <partitions.csv>, optionally --slot <name> and --min-free-bytes <n>. --format text (default) or json.',
   'bunny update': 'Routine update of a live Bunny route for --env <name>. Reads the route first (the inspect step), refuses a parked or unprovisioned route and rule drift, publishes, connects settings only on drift, then verifies. The steps are bunny.update.<env> in the configuration; rds runs no provider call itself. Production needs --allow-production.',
+  release: 'rds release <target>: run one release.targets entry through lock, preflight, bump, prepare, build, verify, publish and finalize. --no-bump releases the current version. An unfinished release is continued with --resume (destinations that have it are skipped) or dropped with --discard. When a destination\'s outcome is unknown, --accepted <destination> records that it has the release and --force sends it again. --dry-run lists every step.',
+  'artifact check': 'Check a folder or ZIP container (AAB, APK, IPA, VSIX) against the required and forbidden content of artifactChecks.<profile>: --artifact <path> --profile <name>.',
+  doctor: 'Read-only: check that the tools and credential files the configured modules need are present on this machine.',
+  'store archive': 'Build the iOS .ipa (macOS) and write its build record, without uploading. --testflight-only exports it for TestFlight internal testing only.',
+  'store preflight': 'Before a release changes anything: check the store key, signing inputs, Ruby, and that the version code or build number of the next release (--bump, or --version-code) is not already on the store.',
   'app-links generate': 'Write assetlinks.json and apple-app-site-association from the appLinks configuration. Deploys nothing.',
   'app-links check': 'Read-only: compare both association files with the appLinks configuration.',
   'vendor update': 'Download the configured files, archives (unpacked) and GitHub release assets over HTTPS, write them and pin their SHA-256 in the lock file. The only command that trusts new content: review the diff. --only <path,...> limits it.',
@@ -169,10 +180,11 @@ export function parse(argv: string[]) {
       flags[key] = value
     }
   }
-  const key = positional.join(' ')
+  const target = positional[0] === 'release' && positional.length === 2 ? positional[1]! : ''
+  const key = target ? 'release' : positional.join(' ')
   requireValue(!(flags.banner && flags['no-banner']), 'Use only one of --banner or --no-banner')
   requireValue(!(flags.interactive && flags['non-interactive']), 'Use only one of --interactive or --non-interactive')
-  return { key, flags, forwarded }
+  return { key, flags, forwarded, ...(target ? { target } : {}) }
 }
 export function help(key = ''): string {
   if (Object.hasOwn(describedHelp, key)) return `rds ${key}\nOptions: ${[...Object.keys(globalOptions), ...commands[key]!].map(x => `--${x}${options[x] === 'string' ? ' <value>' : ''}`).join(' ')}\n${describedHelp[key]}\n`
@@ -182,7 +194,7 @@ export function help(key = ''): string {
 }
 export async function main(argv: string[], runner?: Runner, log: (message: string) => void = console.log, onContext?: (ctx: Context) => void): Promise<Context | undefined> {
   if (argv.length === 1 && argv[0] === '--version') { log(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version); return }
-  const parsed = parse(argv), { key, flags, forwarded } = parsed
+  const parsed = parse(argv), { key, target, flags, forwarded } = parsed
   if (!key || flags.help) { log(help(key)); return }
   requireValue(Object.hasOwn(commands, key), `Unknown command: ${key}. Use rds --help`)
   for (const name of Object.keys(flags)) requireValue(Object.hasOwn(globalOptions, name) || commands[key]!.includes(name), `--${name} is not supported by ${key}`)
@@ -201,7 +213,7 @@ export async function main(argv: string[], runner?: Runner, log: (message: strin
   onContext?.(ctx)
   const [family, action] = key.split(' ')
   switch (family) {
-    case 'exec': requireValue(forwarded.length, 'Use rds exec -- <command> [arguments]'); await ctx.run(forwarded[0]!, forwarded.slice(1), { cwd, label: 'Requested command' }); break
+    case 'exec': requireValue(forwarded.length, 'Use rds exec -- <command> [arguments]'); await ctx.run(forwarded[0]!, forwarded.slice(1), { cwd, label: 'Requested command', passthrough: true }); break
     case 'vue': await vueBuild(ctx, undefined, undefined, undefined, forwarded); break
     case 'expo': await expoCommand(ctx, action!); break
     case 'capacitor':
@@ -227,6 +239,9 @@ export async function main(argv: string[], runner?: Runner, log: (message: strin
       } else await androidInstall(ctx)
       break
     case 'net': log(requireLanAddress('net address')); break
+    case 'release': await release(ctx, target ?? ''); break
+    case 'artifact': await artifactCheck(ctx); break
+    case 'doctor': await doctor(ctx); break
     case 'esp32':
       if (log === console.log && flags.format === 'json') ctx.log = message => console.error(message)
       await (action === 'ports' ? esp32Ports(ctx, log) : firmwareSize(ctx, log)); break

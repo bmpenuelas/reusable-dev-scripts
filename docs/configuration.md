@@ -67,6 +67,55 @@ export default {
 
 Only `playKey`/`appleKey` accept this exception. Relative filenames still resolve inside the config root; `../` traversal is not enabled. Key contents are not loaded by config import or dry-run, copied into the project, or printed by rds. Fastlane reads them only during the requested real operation. Leave the opt-in off when project-contained keys are sufficient. Outputs and cleanup paths always remain contained. An undefined field falls back to `SUPPLY_JSON_KEY`/`APP_STORE_CONNECT_API_KEY_PATH` and then to the default key file, `fastlane/play-service-account.json` or `fastlane/app-store-connect-api-key.json` under the store root, so neither field is needed for those standard sources. Keep a key file in the checkout ignored by Git.
 
+To refuse keys inside the checkout, set `requireExternalCredentials: true`: the key must then be an existing file outside the project (absolute paths are accepted). `android.signing.requireExternal` does the same for the keystore.
+
+## Keep secrets from other tools
+
+Child processes inherit the whole environment by default. List variables that only certain tools may see; every other child that rds starts, hooks and prepare steps included, gets an environment without them:
+
+```js
+protectedEnv: {
+  SUPPLY_JSON_KEY: ['fastlane'],
+  APP_STORE_CONNECT_API_KEY_PATH: ['fastlane'],
+  CLOUDFLARE_API_TOKEN: ['wrangler'],
+  'MY_PRIVATE_*': [],
+}
+```
+
+Tools: `gradle`, `fastlane`, `vsce`, `ovsx`, `wrangler`, `electron-builder`, `eas`. The variables of `android.signing` are protected for `gradle` without being listed. A release step receives one only by naming it in `secrets`. `rds exec` and `platformio` run your own command and pass everything through. This limits accidents and careless logging; it does not stop a malicious script from reading files.
+
+## Releases
+
+```js
+android: {
+  appId: 'com.example.app',
+  signing: { variables: { storeFile: 'UPLOAD_STORE_FILE', storePassword: 'UPLOAD_STORE_PASSWORD', keyAlias: 'UPLOAD_KEY_ALIAS', keyPassword: 'UPLOAD_KEY_PASSWORD' }, propertiesFile: 'android/keystore.properties', requireExternal: true },
+},
+artifactChecks: {
+  'app-staging': { require: [{ files: 'base/assets/**', contains: ['https://api-staging.example.com'] }], forbid: [{ files: '**/*.map' }] },
+},
+release: {
+  targets: {
+    android: {
+      kind: 'android-internal',
+      bump: 'patch',
+      environments: {
+        staging: { after: { build: [{ command: ['rds', 'artifact', 'check', '--artifact', '{artifact}', '--profile', 'app-staging', '--env', '{env}'] }] } },
+      },
+    },
+    npm: {
+      kind: 'custom',
+      bump: 'patch',
+      build: { command: ['npm', 'pack', '--pack-destination', 'release'], artifact: 'release/example-{version}.tgz' },
+      publish: { command: ['npm', 'publish', '{artifact}'], check: ['node', 'scripts/is-published.mjs', '{version}'], secrets: ['NPM_TOKEN'] },
+      after: { publish: [{ command: ['node', 'scripts/tag-release.mjs', '{version}'] }] },
+    },
+  },
+},
+```
+
+`{artifact}` inside a step is the absolute path of the built file. See [Releases](commands.md#releases) for stages, resume and unknown outcomes.
+
 ## Store account access
 
 A working key is only half of the setup: the account behind it must be allowed to touch the app. The labels below are the Play Console and App Store Connect names at the time of writing, not an official Google or Apple reference, so check the console if one differs.
