@@ -2,6 +2,10 @@
 
 Behavior that consumers can notice. Pin an exact version and read the relevant entry before upgrading.
 
+## 0.15.1
+
+- Fixed fresh built-in Capacitor Play internal releases without a version bump using stale Gradle values. **Behavior change:** after store preflight, rds now applies the current package version to the Android Gradle version settings (including configured modules) without changing the package version or lockfile. Resumes and custom prepare, build or publish steps keep their existing behavior. Not tested: real Gradle signing/builds, Play queries or uploads; synthetic tests exercise preflight, native version updates, and artifact reuse.
+
 ## 0.15.0
 
 - Added `release <name>` and the `release.targets` section: one target through lock, preflight, bump, prepare, build, verify, publish and finalize, with built-in kinds `android-internal`, `ios-testflight`, `vscode` and `custom`. Projects add `before`/`after` steps on any stage and can replace bump, prepare, build and publish; a target can require `--acknowledge <name>`. A destination with an unknown outcome is not sent to again without `--resume --accepted <destination>` or `--resume --force`.

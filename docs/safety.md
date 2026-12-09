@@ -59,6 +59,8 @@ Tools receive `CI=true` and no terminal, which makes some of them, Wrangler in p
 
 ## Releases
 
+In a fresh built-in Capacitor Play internal release, `--no-bump` leaves the package manifest and lockfile alone but can write the Gradle version fields. This happens under the release lock, after successful store preflight; it does not happen on a resume or dry run.
+
 `rds release` publishes. It is one target per run, never retries a destination whose outcome is unknown, and never rolls a version back after a publish was attempted. The project lock, the protected-environment guard and the build record check cannot be configured away; project steps run with the project's own authority, so review them like any hook. `--force` sends again to a destination whose outcome is unknown, and `--accepted` records your own statement that it arrived: use either only after looking there. Build records and release state in `.rds/` are local bookkeeping, not signed evidence.
 
 ## Dry-run

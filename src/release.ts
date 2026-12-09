@@ -178,7 +178,13 @@ async function runRelease(ctx: Context, name: string, settings: ReleaseSettings)
     if (!reuse) {
       await stage('prepare', async () => {
         if (settings.prepare) await step('Prepare', settings.prepare)
-        else if (settings.prepare !== false && store && ctx.config.capacitor) await rds('Prepare the native project', ['capacitor', 'sync', '--platform', platform])
+        else if (settings.prepare !== false && store && ctx.config.capacitor) {
+          // Store preflight uses the package version; capacitor sync alone leaves Gradle literals unchanged.
+          if (kind === 'android-internal' && !resume && !bump && !settings.build && !settings.publish) {
+            await rds('Sync the current Android version', ['capacitor', 'versions', '--platform', platform])
+          }
+          await rds('Prepare the native project', ['capacitor', 'sync', '--platform', platform])
+        }
         else if (settings.prepare !== false && store && ctx.config.expo) await rds('Prepare the native project', ['expo', 'prebuild', '--platform', platform])
       })
       await stage('build', async () => {

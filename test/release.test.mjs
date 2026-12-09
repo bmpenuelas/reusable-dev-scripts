@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { zipSync, strToU8 } from 'fflate'
 import { release } from '../dist/release.js'
+import { Context } from '../dist/context.js'
+import { plannedVersion, versions } from '../dist/versions.js'
 import { store } from '../dist/store.js'
 import { withLock } from '../dist/lock.js'
 import { recordArtifact, verifyArtifact } from '../dist/artifact.js'
@@ -243,6 +245,95 @@ test('an Android release hands signing to the build only and uploads exactly the
   assert.equal(upload[upload.indexOf('--artifact') + 1], artifact)
   const build = f.calls.find(step => step.args[0] === 'android').args
   assert.deepEqual(build.slice(0, 10), ['android', 'build', '--configuration', 'release', '--format', 'aab', '--kind', 'staging-store', '--clean', '--env'])
+})
+
+
+async function androidRefresh({ failure, bump = 'patch', flags = { 'no-bump': true } } = {}) {
+  const config = {
+    version: 1,
+    capacitor: { root: 'app', androidModules: [{ project: 'android/wear/build.gradle', versionCodeOffset: 1_000_000_000 }] },
+    release: { targets: { play: { kind: 'android-internal', ...(bump ? { bump } : {}) } } },
+  }
+  validateConfig(config)
+  const f = await fixture(config, { env: 'staging', ...flags })
+  const stale = 'versionCode 1001031\nversionName "1.1.31"\n'
+  const staleWear = stale.replace('1001031', '1001001031')
+  const pkg = '{"name":"fixture","version":"1.1.33"}\n'
+  const lock = '{"name":"fixture","version":"1.1.33","lockfileVersion":3}\n'
+  const manifest = await f.file('app/package.json', pkg), lockfile = await f.file('app/package-lock.json', lock)
+  const phone = await f.file('app/android/app/build.gradle', stale), wear = await f.file('app/android/wear/build.gradle', staleWear)
+  const assertUnchanged = async () => {
+    assert.equal(await readFile(phone, 'utf8'), stale)
+    assert.equal(await readFile(wear, 'utf8'), staleWear)
+  }
+  const assertSynced = async () => {
+    assert.equal(await readFile(phone, 'utf8'), 'versionCode 1001033\nversionName "1.1.33"\n')
+    assert.equal(await readFile(wear, 'utf8'), 'versionCode 1001001033\nversionName "1.1.33"\n')
+    assert.equal(await readFile(manifest, 'utf8'), pkg)
+    assert.equal(await readFile(lockfile, 'utf8'), lock)
+  }
+  let artifact
+  f.ctx.runner = async step => {
+    f.calls.push(step)
+    const [command, action] = step.args
+    if (failure === action) throw new Error('blocked at ' + action)
+    if (command === 'store' && action === 'preflight') {
+      assert.ok(!step.args.includes('--bump'))
+      await assertUnchanged()
+      assert.deepEqual(await plannedVersion(f.ctx, 'android'), { version: '1.1.33', build: 1001033 })
+    }
+    if (command === 'capacitor' && action === 'versions') {
+      assert.deepEqual(step.args.slice(0, 4), ['capacitor', 'versions', '--platform', 'android'])
+      assert.ok(!step.args.includes('--bump'))
+      assert.ok(step.env.RDS_LOCK_TOKEN, 'version sync inherits the release lock')
+      await versions(new Context(f.root, config, { platform: 'android' }, undefined, () => {}))
+    }
+    if (command === 'capacitor' && action === 'sync') await assertSynced()
+    if (command === 'android') {
+      await assertSynced()
+      artifact = await f.file('out/app.aab', 'synthetic')
+      await recordArtifact(f.ctx, artifact, { platform: 'android' })
+      await writeFile(step.env.RDS_ARTIFACT_OUT, artifact)
+    }
+    if (command === 'store' && action === 'upload-build') assert.equal(step.args[step.args.indexOf('--artifact') + 1], artifact)
+    return { stdout: '', stderr: '' }
+  }
+  return { ...f, assertUnchanged, assertSynced, failAt: action => { failure = action }, actions: () => f.calls.map(step => step.args.slice(0, 2).join(' ')), run: () => release(f.ctx, 'play') }
+}
+
+test('fresh Capacitor Play releases sync Android versions after preflight without bumping the package', async () => {
+  for (const options of [{}, { bump: false, flags: {} }]) {
+    const f = await androidRefresh(options)
+    await f.run()
+    assert.deepEqual(f.actions(), ['store preflight', 'capacitor versions', 'capacitor sync', 'android build', 'store upload-build'])
+    await f.assertSynced()
+  }
+})
+
+test('Android refresh leaves files untouched on preflight failure or dry run and stops if version sync fails', async () => {
+  for (const [failure, actions] of [['preflight', ['store preflight']], ['versions', ['store preflight', 'capacitor versions']]]) {
+    const f = await androidRefresh({ failure })
+    await assert.rejects(f.run(), new RegExp('blocked at ' + failure))
+    assert.deepEqual(f.actions(), actions)
+    await f.assertUnchanged()
+  }
+  const f = await androidRefresh({ flags: { 'no-bump': true, 'dry-run': true } })
+  await f.run()
+  assert.deepEqual(f.actions(), [])
+  await f.assertUnchanged()
+  assert.match(f.messages.join('\n'), /capacitor versions --platform android\b/u)
+  assert.ok(!existsSync(join(f.root, '.rds')))
+})
+
+test('a resumed Android refresh reuses the recorded artifact without preflight, version sync or rebuild', async () => {
+  const f = await androidRefresh({ failure: 'upload-build' })
+  await assert.rejects(f.run(), /blocked at upload-build/)
+  f.failAt(undefined)
+  f.calls.length = 0
+  f.ctx.flags = { resume: true, force: true }
+  await f.run()
+  assert.deepEqual(f.actions(), ['store upload-build'])
+  await f.assertSynced()
 })
 
 test('artifact check reports forbidden and missing content without repeating the searched strings', async () => {
