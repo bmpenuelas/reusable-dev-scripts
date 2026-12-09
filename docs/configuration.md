@@ -340,12 +340,69 @@ export default {
         directory: 'web/dist',
         projectName: 'example-website',
       },
+      // `rds cloudflare setup-r2 --target media --env staging --yes`
+      media: {
+        kind: 'r2',
+        bucket: 'example-media-staging',
+        accountId: '0123456789abcdef0123456789abcdef',
+        jurisdiction: 'eu',
+        locationHint: 'weur',
+        cors: [{ origins: ['https://app.example.com'], methods: ['GET', 'PUT'], headers: ['content-type'], exposeHeaders: ['ETag'], maxAgeSeconds: 3600 }],
+        lifecycle: [{ id: 'expire-uploads', prefix: 'tmp/', deleteAfterDays: 1 }, { id: 'abort-multipart', abortMultipartAfterDays: 7 }],
+        credentials: { file: '.secrets/r2-staging.env', tokenName: 'example-media-staging-s3', access: 'read-write' },
+        environments: { production: { bucket: 'example-media', credentials: { file: '.secrets/r2-production.env', tokenName: 'example-media-s3' } } },
+      },
     },
   },
 }
 ```
 
+An `r2` target is used only by `setup-r2`. `bucket` is 3-63 lowercase letters, digits and hyphens (no hyphen at either end). `accountId` (32 hexadecimal characters) can instead come from `CLOUDFLARE_ACCOUNT_ID` in `cloudflare.credentialsFile`, as for `setup-pages`. `jurisdiction` is `default`, `eu` or `fedramp`; `locationHint` is `wnam`, `enam`, `weur`, `eeur`, `apac` or `oc` and only matters when the bucket is created. `cors` is a non-empty list of rules: `origins` are `https://host[:port]` (no path or wildcard; `http://localhost[:port]` is accepted only when the command runs for `development`), `methods` are `GET`, `PUT`, `HEAD`, `POST`, `DELETE`, `headers` (`*` allowed) and `exposeHeaders` are header names, `maxAgeSeconds` is 0-86400. `lifecycle` rules have a distinct `id`, an optional `prefix` (default: every object) and at least one of `deleteAfterDays` and `abortMultipartAfterDays` (whole days). Both lists are the bucket's complete rule sets. `credentials.file` is a project-relative dotenv file that Git must ignore; `tokenName` names the account token; `access` is `read-write` (default) or `read`. The provisioning `CLOUDFLARE_API_TOKEN` needs Workers R2 Storage Write on the account, and Account API Tokens Write for `credentials` (otherwise the command prints the dashboard steps to create the token yourself).
+
 Select a target and explicit environment when invoking a Cloudflare command (`types` needs none). Keep account configuration, domains, header policy and secret generation local. See [Cloudflare commands](commands.md#cloudflare) and the [safety model](safety.md) before deploying.
+
+## Cloudflare zone rules
+
+A `kind: 'zone'` target describes the DNS records, rules and settings of a proxied zone, for example a Node origin behind Cloudflare. [examples/zone.config.mjs](../examples/zone.config.mjs) is a complete configuration; this is its shape:
+
+```js
+cloudflare: {
+  credentialsFile: '.secrets/deployment.env',
+  targets: {
+    site: {
+      kind: 'zone', zoneId: '0123456789abcdef0123456789abcdef',
+      records: [{ type: 'CNAME', name: 'app', content: 'origin.example.net', proxied: true }],
+      cacheRules: [{ ref: 'rds_cache_html', expression: 'not http.cookie contains "session="', cache: true, edgeTtl: { mode: 'respect_origin' } }],
+      redirectRules: [{ ref: 'rds_www', expression: '(http.host eq "www.example.com")', target: 'concat("https://example.com", http.request.uri.path)', status: 301, preserveQueryString: true }],
+      headerRules: [{ ref: 'rds_headers', expression: 'true', set: { 'X-Content-Type-Options': 'nosniff' }, remove: ['Server'] }],
+      settings: { alwaysUseHttps: true, minTlsVersion: '1.2', crawlerHints: true },
+    },
+  },
+}
+```
+
+Run `rds cloudflare setup-zone --target site --env staging --yes` (`--dry-run` first), and `rds cloudflare zone-status --target site --env staging` to see drift. A zone target is used only by these two commands, and environments can override any field.
+
+- `zoneId` is required (32 hexadecimal characters). `records` take `type` (`A`, `AAAA`, `CNAME`, `TXT`), `name` (`@`, a name relative to the zone, or a full host name), `content`, optional `proxied`, `ttl` (1 for automatic, else 30-86400; proxied records are automatic) and `comment`. Missing records are created. A record of the same type and name with other content or proxying is drift: the command fails unless `--update-records`. Nothing is ever deleted.
+- `cacheRules` (phase `http_request_cache_settings`): `ref`, `description`, `expression`, `cache`, `edgeTtl` (`mode` `respect_origin`, `override_origin` (needs `default`) or `bypass_by_default`; `statusCodeTtl` as `{ code, ttl }`), `browserTtl` (`respect_origin`, `override_origin` with `default`, or `bypass`), `serveStale`, `respectStrongEtags` and `cacheKey` (`ignoreQueryStringsOrder`, `excludeQueryStrings` as names or `'*'`, `includeCookies`). TTLs are whole seconds up to 31536000. Matching cache rules apply in order and a later rule overrides an earlier one, so put a bypass (for example `/api/`) after the rules it must win over.
+- `redirectRules` (phase `http_request_dynamic_redirect`): `target` is a static `http(s)` URL or path, or an expression that starts with a function such as `concat(` or `wildcard_replace(`; `status` is 301, 302, 307 or 308; `preserveQueryString` defaults to false.
+- `headerRules` (phase `http_response_headers_transform`): `set` (name to value) and `remove` (names); a rule needs at least one.
+- `wafCustomRules` (phase `http_request_firewall_custom`): `ref`, `description`, `expression`, `action` (`block`, `challenge`, `js_challenge`, `managed_challenge`, `log`) and, for `block`, an optional `response: { status (400-499), contentType, content }`.
+- `rateLimitRules` (phase `http_ratelimit`): `ref`, `description`, `expression`, `action`, `requests`, `period` (seconds), `mitigationTimeout` (seconds), optional `characteristics` (default `['cf.colo.id', 'ip.src']`) and `countingExpression`.
+- `plan` (default `free`): the Cloudflare plan the two lists above are checked against, before any request. A known plan that is exceeded fails (free) or warns (the others); an unknown plan name warns that the limits were not checked.
+
+  | `plan` | WAF custom rules | Rate limit rules | `period` (s) | `mitigationTimeout` (s) | Status |
+  | --- | --- | --- | --- | --- | --- |
+  | `free` | 5 | 1 | 10 | 10 | from the task brief; not re-checked against the Cloudflare docs |
+  | `pro` | 20 | 2 | 10, 60 | 10, 60, 3600, 86400 | unverified, warns only |
+  | `business` | 100 | 5 | 10, 60, 120, 300, 600 | any | unverified, warns only |
+  | `enterprise` | 1000 | 100 | 10, 60, 120, 300, 600, 3600 | any | unverified, warns only |
+
+  The rule bodies follow the Rulesets API (`action`, `expression`, `action_parameters.response`, `ratelimit.{characteristics, period, requests_per_period, mitigation_timeout}`) from memory of the reference; they were not verified against the live API, and which actions the Free plan allows for rate limiting is not checked.
+- `settings`: `alwaysUseHttps`, `tls13`, `http3`, `brotli`, `crawlerHints`, `earlyHints` (booleans), `minTlsVersion` (`'1.0'` to `'1.3'`) and `securityLevel`. Each is sent to the zone settings endpoint of the same name only when the current value differs.
+- A `ref` is 1-50 lowercase letters, digits and underscores and must be distinct across all rule lists. `expression` is 1-4096 characters. rds manages exactly the rules whose `ref` is configured; all other rules in a phase keep their content and position, new rules are appended. `--prune` removes rules whose `ref` starts with `rds_` and is no longer configured, so give rules you want pruned that prefix. If you already manage a rule in the dashboard, give it the same `ref` to adopt it (an existing rule without a `ref` is never touched).
+
+The token in `credentialsFile` (`CLOUDFLARE_API_TOKEN`) needs, for the zone: Zone DNS Edit (records), Zone Settings Edit (settings), and edit access to the rulesets that are configured: Cache Rules, Response Header Transform Rules (Transform Rules) and Single Redirect rules (the permission names in the dashboard vary a little, and "Config Rules" access is not needed unless you also manage those yourself). Scope the token to the one zone. See [the hosting guide](hosting.md#cloudflare-zone-rules).
 
 ## Pin downloaded files
 
@@ -411,6 +468,41 @@ export async function scene({ page, scene, locale, baseUrl }) {
 
 Keep what is specific to your app (the demo data, the layout, the words) in `media.root`, the capture module and these settings; rds only knows the stores' rules and the mechanics.
 
+## SEO and social-sharing audit
+
+`rds seo check` audits the metadata that search engines and link previews read, for any website. Targets are named; each is a `baseUrl` with optional `urls`, built `files`, and tuning. See [examples/seo.config.mjs](../examples/seo.config.mjs) and the [command reference](commands.md#seo-check) for every rule.
+
+```js
+seo: {
+  targets: {
+    site: {
+      baseUrl: 'https://example.com',
+      urls: ['/', '/about'],
+      crawl: { fromSitemap: 10, sample: 'spread' },
+      botUserAgents: ['Twitterbot/1.0', 'facebookexternalhit/1.1', 'Slackbot-LinkExpanding 1.0', 'Discordbot/2.0'],
+      ogImage: { minWidth: 1200, minHeight: 630 },
+      requireJsonLdTypes: ['Organization'],
+      rules: { 'og-site-name': 'warn', icon: 'off' },
+      environments: { staging: { baseUrl: 'https://staging.example.com', expectIndexable: false } },
+    },
+    built: { baseUrl: 'https://example.com', files: ['dist/**/*.html'] },
+  },
+}
+```
+
+Fields of a target (all optional, but a target needs a `baseUrl`, `urls` or `files`):
+
+- `baseUrl`: an http(s) URL without credentials. `{env}` expands to the environment name and `{lan-address}` to this machine's [LAN address](commands.md#local-network-address), as in wait targets. Relative `urls` (and `robots.txt`, the sitemap and canonical origin checks) use it.
+- `urls`: paths resolved against `baseUrl`, or absolute http(s) URLs. Without `urls` and `files`, the `baseUrl` itself is checked.
+- `files`: built HTML files or globs, relative to the configuration root, checked offline. Use a glob such as `dist/**/*.html` so the web root is known.
+- `sitemap`: `true` (default with a `baseUrl`; `/sitemap.xml`), a path or URL, or `false`. `robots`: `false` skips `robots.txt`. `crawl: { fromSitemap, sample }`: up to `fromSitemap` (default 0) more URLs from the sitemap, `'first'` (default) or `'spread'`.
+- `userAgent` (default `rds-seo-check/1.0`), `botUserAgents` (each page is fetched again with these and differences are reported), `headers` (extra request headers for same-origin requests; credential-looking names such as `Authorization`, `Cookie` or `*-token` are refused).
+- `expectIndexable` (default true), `title` and `description` (`{ min, max }` in characters, defaults 10-60 and 50-160), `ogImage` (`{ minWidth, minHeight, check }`, default 1200x630 and `check: true`), `requireJsonLdTypes`.
+- `rules`: a map from [rule id](commands.md#seo-check) to `'error'`, `'warn'` or `'off'`. Unknown ids are rejected.
+- `timeout` (seconds per page including redirects, default 10), `maxBytes` (largest HTML read, default 2 MiB), `slowMs` (response time that warns, default 1500) and `concurrency` (default 4, at most 16).
+- `environments.<name>`: any of the fields above, replacing the target's value for that `--env`. `rules` and `headers` are merged key by key.
+- `defaultEnvironment`: the environment whose overrides apply when `--env` is omitted; it wins over the top-level `defaultEnvironment`, and `--env` wins over it. `false` runs the base target with no override (it then cannot use `{env}` in `baseUrl`). Without it, a target that has `environments` or `{env}` still needs `--env` (or the top-level default).
+
 ## Local services, environment files and migrations
 
 A backend/frontend repository can replace its hand-written dev, wait, environment and migration scripts with the sections it needs. `wait.targets.<name>.start` only runs for unresponsive loopback targets; a protected environment needs `--allow-production` before the start command runs. Project policy stays in the module referenced by `env.module`. See [services.config.mjs](../examples/services.config.mjs) and the [local development reference](commands.md#local-development).
@@ -428,3 +520,35 @@ export default {
   production: { environments: ['production'], verify: [['rds', 'env', 'check', '--env', '{env}']] },
 }
 ```
+
+## Node bundles
+
+`bundles` describes self-contained npm application directories built from one workspace package: for hosts that run `npm install --omit=dev && node entry` (such as Hostinger managed Node.js) and cannot resolve `workspace:`, `link:` or `file:` dependencies on sibling packages. [examples/bundle.config.mjs](../examples/bundle.config.mjs) is a complete configuration.
+
+```js
+bundles: {
+  api: {
+    package: 'apps/api',
+    require: [{ path: 'apps/api/dist/main.js', hint: 'run the API build first' }],
+    include: [{ from: 'apps/api/.env.{env}', to: '.env' }],
+    keepDevDependencies: ['prisma'],
+    scripts: { start: 'node dist/main.js', postinstall: null },
+    packageJson: { engines: { node: '>=22' } },
+    environments: { production: { output: 'deploy/api-production' } },
+  },
+}
+```
+
+Run `rds bundle node --target api --env staging` (add `--dry-run` for the plan). Settings, which `environments.<env>` can override one by one:
+
+- `package` (required): the workspace package directory, relative to the config root. `output`: default `deploy/{name}-{env}` (`deploy/{name}` when no environment is involved); `{name}` and `{env}` expand; it must stay inside the project (symlinks included), must not contain a copied file, and is deleted and rewritten on each run.
+- `files`: paths or globs inside the package to copy; default the package.json `files` field, else `dist`. A literal path that does not exist is an error. `!pattern` excludes. `node_modules`, `*.tsbuildinfo` and symlinks are never copied (a symlink in a selected path is an error).
+- `include`: `{ from, to?, optional? }` files or directories relative to the config root (`{env}` expands), copied to `to` (default the base name of `from`) inside the bundle. Two sources writing the same file are an error. `require`: `{ path, hint? }` paths that must exist, checked first.
+- `workspaceDependencies`: `vendor` (default) copies each workspace dependency's `files` (else `dist`) to `vendor/<safe-name>/` (`@scope/name` becomes `scope-name`) with a minimal package.json (name, version, entry fields, resolved dependencies; no scripts or devDependencies) and rewrites the reference to `file:./vendor/<safe-name>`, transitively (`file:../<safe-name>` between vendored packages). The external dependencies of vendored packages are also merged into the output's `dependencies` unless it already names them. `error` fails on any workspace dependency instead.
+- References resolved: `workspace:*`, `workspace:^`, `workspace:~`, `workspace:<path>`, `link:<path>` and `file:<path>` that point at a workspace package (found through `pnpm-workspace.yaml` `packages` globs, else `package.json` `workspaces`); pnpm `catalog:` and `catalog:<name>` from `pnpm-workspace.yaml` (`catalog` and `catalogs`). A reference that cannot be resolved, or a `link:`/`file:` path that is not a workspace package, fails and lists every problem. `pnpm-workspace.yaml` is read with a small YAML subset (maps, lists of scalars, quoted values, comments).
+- `keepDevDependencies`: devDependencies the host needs at install or build time (for example `prisma`); they move to `dependencies`. All other `devDependencies`, `workspaces`, `pnpm` and `packageManager` are removed from the output package.json. `dependencies.add` / `dependencies.remove` edit the final dependencies. `scripts` overrides output scripts (`null` removes one); the other scripts of the package are kept, and install-time lifecycle scripts such as `postinstall` are reported because they run on the host. `packageJson` shallowly overrides fields such as `engines` or `type`.
+- `keepScripts`: an allow-list of package.json scripts that stay in the output; every other script (dev, test, destructive database scripts) is dropped. Applied before `scripts`; install hooks such as `postinstall` must be listed to stay.
+- `skipHostBuild` (default false): removes the `build` script and, with `hostinger deploy --bundle`, makes the upload pass no `--build-script`, for a bundle that is uploaded already built. Conflicts with a `scripts.build` command.
+- `manifest` (default true): `bundle-manifest.json` with the source name and version, vendored packages, and every file's size and SHA-256 (the hash of `.env*` files is left out). It holds no secret values.
+
+With a Hostinger target, `bundle: 'api'` lets `rds hostinger deploy --bundle` build the bundle first and upload its output (the target's `directory` then defaults to the bundle output, and must equal it when set). Without `--bundle` nothing changes and `directory` is used as given.

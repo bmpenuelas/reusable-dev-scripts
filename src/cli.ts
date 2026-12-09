@@ -15,6 +15,7 @@ import { store } from './store.js'
 import { vscode, browserPackage } from './extensions.js'
 import { cloudflare } from './cloudflare.js'
 import { hostinger } from './hostinger.js'
+import { bundleNode } from './bundle.js'
 import { hostingReset } from './hosting-reset.js'
 import { electron, swift } from './desktop.js'
 import { installSkill } from './skill.js'
@@ -35,14 +36,15 @@ import { bunnyUpdate } from './bunny-update.js'
 import { release } from './release.js'
 import { artifactCheck } from './artifact-check.js'
 import { doctor } from './doctor.js'
+import { seoCheck } from './seo.js'
 import type { Flags, Runner } from './types.js'
 
 type OptionKind = 'boolean' | 'string'
 const globalOptions: Record<string, OptionKind> = { cwd: 'string', config: 'string', env: 'string', 'dry-run': 'boolean', 'allow-production': 'boolean', banner: 'boolean', 'no-banner': 'boolean', interactive: 'boolean', 'non-interactive': 'boolean', help: 'boolean' }
 const options: Record<string, OptionKind> = Object.fromEntries([
   ...['version-id', 'deployment-id', 'build-id'].map(key => [key, 'string'] as const),
-  ...['platform', 'mode', 'bump', 'host', 'port', 'configuration', 'format', 'device', 'artifact', 'action', 'output', 'input', 'name', 'scope', 'version-code', 'text', 'only', 'track', 'status', 'groups', 'registry', 'arch', 'profile', 'target', 'branch', 'timeout', 'with', 'confirm-host', 'confirm-project', 'secrets-file', 'group', 'assets', 'locales', 'scenes', 'hostinger-target', 'pages-target', 'staple', 'kind', 'identity', 'partitions', 'slot', 'min-free-bytes', 'native-port', 'provider', 'channel', 'message', 'acknowledge', 'accepted', 'signing-properties-file'].map(key => [key, 'string'] as const),
-  ...['open', 'skip-build', 'skip-typecheck', 'check', 'bump-build', 'https', 'skip-sync', 'clean', 'reveal', 'physical', 'replace', 'force', 'guided', 'strict', 'all-locales', 'include-changelogs', 'testflight-only', 'no-dependencies', 'unsigned', 'preflight', 'yes', 'resume', 'keep-pages', 'local', 'reuse-server', 'dev-client', 'clear', 'latest', 'source-maps', 'launch', 'skip-prepare', 'if-changed', 'no-auto', 'no-bundler', 'discard', 'no-bump'].map(key => [key, 'boolean'] as const),
+  ...['platform', 'mode', 'bump', 'host', 'port', 'configuration', 'format', 'device', 'artifact', 'action', 'output', 'input', 'name', 'scope', 'version-code', 'text', 'only', 'track', 'status', 'groups', 'registry', 'arch', 'profile', 'target', 'branch', 'timeout', 'with', 'confirm-host', 'confirm-project', 'secrets-file', 'group', 'assets', 'locales', 'scenes', 'hostinger-target', 'pages-target', 'staple', 'kind', 'identity', 'partitions', 'slot', 'min-free-bytes', 'native-port', 'provider', 'channel', 'message', 'acknowledge', 'accepted', 'signing-properties-file', 'url', 'file', 'max-urls'].map(key => [key, 'string'] as const),
+  ...['open', 'skip-build', 'skip-typecheck', 'check', 'bump-build', 'https', 'skip-sync', 'clean', 'reveal', 'physical', 'replace', 'force', 'guided', 'strict', 'all-locales', 'include-changelogs', 'testflight-only', 'no-dependencies', 'unsigned', 'preflight', 'yes', 'resume', 'keep-pages', 'local', 'reuse-server', 'dev-client', 'clear', 'latest', 'source-maps', 'launch', 'skip-prepare', 'if-changed', 'no-auto', 'no-bundler', 'discard', 'no-bump', 'bundle', 'json', 'prune', 'update-records', 'via-ssh', 'tunnel'].map(key => [key, 'boolean'] as const),
   ...Object.entries(globalOptions)
 ])
 export const commands: Record<string, string[]> = {
@@ -95,19 +97,21 @@ export const commands: Record<string, string[]> = {
   'app-links generate': [], 'app-links check': [],
   'vendor update': ['only'], 'vendor install': ['only'], 'vendor lock': ['only'], 'vendor check': [],
   'swift icons': [], 'swift bundle': ['open'],
-  'cloudflare setup-pages': ['target', 'yes'],
+  'cloudflare setup-pages': ['target', 'yes'], 'cloudflare setup-r2': ['target', 'yes'], 'cloudflare setup-zone': ['target', 'yes', 'prune', 'update-records'], 'cloudflare zone-status': ['target'],
   'hosting reset': ['hostinger-target', 'pages-target', 'confirm-host', 'confirm-project', 'output', 'check', 'yes', 'resume'],
   'hosting drop': ['hostinger-target', 'pages-target', 'confirm-host', 'confirm-project', 'output', 'check', 'yes', 'resume', 'keep-pages'],
   'hosting recreate': ['hostinger-target', 'pages-target', 'confirm-host', 'confirm-project', 'output', 'check', 'yes', 'resume', 'keep-pages'],
-  'hostinger setup': ['target', 'yes'], 'hostinger deploy': ['target', 'yes'], 'hostinger status': ['target', 'build-id'],
+  'hostinger setup': ['target', 'yes'], 'hostinger deploy': ['target', 'yes', 'bundle'], 'hostinger status': ['target', 'build-id'],
   'cloudflare status': ['target', 'branch'], 'cloudflare d1-status': ['target'],
   'cloudflare promote': ['target', 'version-id', 'yes'], 'cloudflare rollback': ['target', 'version-id', 'deployment-id', 'yes'],
   'cloudflare deploy-worker': ['target', 'yes'], 'cloudflare migrate-d1': ['target', 'yes', 'local'], 'cloudflare seed-d1': ['target'], 'cloudflare backup-d1': ['target', 'output', 'force'], 'cloudflare types': ['target', 'check'], 'cloudflare check-worker': ['target'], 'cloudflare deploy-pages': ['target', 'branch'], 'cloudflare push-secrets': ['target', 'secrets-file', 'yes', 'group'],
+  'bundle node': ['target'],
   'browser package': ['output'],
   'bunny update': [],
+  'seo check': ['target', 'url', 'file', 'json', 'strict', 'max-urls'],
   prepare: ['profile'], 'dev start': ['with', 'skip-prepare'], 'dev tabs': ['with', 'skip-prepare'], 'wait tcp': ['target', 'timeout'], 'wait http': ['target', 'timeout'],
   'env template': [], 'env validate': [], 'env generate': [], 'env check': [],
-  'prisma migrate': ['confirm-host'], 'prisma status': [],
+  'prisma migrate': ['confirm-host', 'via-ssh', 'tunnel', 'local', 'hostinger-target'], 'prisma status': ['via-ssh', 'tunnel', 'local', 'hostinger-target'],
   'media list': ['platform', 'assets'], 'media scaffold': ['platform', 'assets', 'force'], 'media capture': ['locales', 'scenes'],
   'media render': ['platform', 'assets', 'locales', 'force', 'check'], 'media check': ['platform', 'assets', 'locales', 'strict', 'all-locales'],
   'media sheet': ['platform', 'assets', 'locales'], 'media view': ['port', 'locales']
@@ -151,7 +155,13 @@ const describedHelp: Record<string, string> = {
   'dev start': 'Run the prepare profile named by dev.prepare (unless --skip-prepare), then start the configured processes together until one ends.',
   'wait tcp': 'Wait for a configured TCP target. Run its optional start command only when a loopback target is not answering; starting in a protected environment requires --allow-production.',
   'wait http': 'Wait for an exact HTTP status and optional response-header marker from a configured wait target. Does not follow redirects.',
+  'bundle node': 'Build a self-contained npm application directory from one workspace package: the bundles entry chosen with --target (and --env when it uses {env} or environments). Copies the package files and extra includes, copies workspace:/link:/file: dependencies to vendor/ and rewrites them to file: references, resolves catalog: references, and drops devDependencies except keepDevDependencies. Cleans the output first (only inside the project) and writes bundle-manifest.json. --dry-run prints the plan and writes nothing. Needs no credentials, network or production approval.',
+  'hostinger deploy': 'Replace the website contents and backend variables, then upload the directory with the Hostinger CLI and wait for the Node.js build. --bundle first builds the bundles entry named by the bundle setting of the target (the directory defaults to its output). Requires --yes; protected environments require --allow-production.',
+  'seo check': 'Read-only SEO and social-sharing audit (GET requests only, no cookies or credentials) of a seo.targets entry (--target), or of the --url (absolute, or a path against the target baseUrl) and --file (built HTML file or glob) values, which are repeatable and replace the lists of the target. Checks status and redirects, title, description, canonical, robots, Open Graph and Twitter tags, og:image, JSON-LD, headings, hreflang, robots.txt and the sitemap; --max-urls caps the number checked. Exits non-zero on any error-level finding, --strict also on warnings; --json prints a machine-readable report. --dry-run prints the plan without requests.',
   'hostinger status': 'Read the latest or specified Node.js build for the selected site, without checking application health.',
+  'cloudflare setup-r2': 'Create the R2 bucket of an r2 target if missing, then make its CORS and lifecycle rules match the configuration (only when they differ). With credentials, create a token scoped to that bucket and write its S3 keys to the Git-ignored file (mode 0600) unless the file has them. Requires --yes; protected environments require --allow-production; --dry-run makes no provider request.',
+  'cloudflare setup-zone': 'Make a zone target match its configuration: create missing DNS records, then the Cache Rules, Single Redirect rules and response header Transform Rules whose ref is configured, then zone settings that differ. Other rules in each phase are kept in place. An existing record of the same type and name with different content or proxying is reported and the command fails before changing anything, unless --update-records. --prune removes rules with an rds_ ref that are no longer configured. Records are never deleted. Requires --yes; protected environments require --allow-production; --dry-run makes no provider request.',
+  'cloudflare zone-status': 'Read-only: compare the DNS records, configured rules and settings of a zone target with the zone and report each difference. Exits with an error when there is any.',
   'cloudflare status': 'Read active Worker traffic or the selected Pages branch deployment, without checking application health.',
   'cloudflare d1-status': 'List pending migrations without applying migrations or initializing the migration table.',
   'cloudflare promote': 'Send 100% of Worker traffic to an existing version. Requires --version-id and --yes; protected environments require --allow-production.',
@@ -164,27 +174,30 @@ const describedHelp: Record<string, string> = {
   'cloudflare deploy-worker': 'Deploy the Worker. With --non-interactive, conflicts with remote changes abort the upload unless --yes is given.',
   'cloudflare push-secrets': 'Upload allowlisted secrets (--group <name> selects one of the target\'s secretGroups). With --non-interactive, a Worker that cannot be confirmed to exist is not created unless --yes is given.',
 }
+/** Options that may be given more than once; Context.repeated holds every value. */
+const repeatable = ['url', 'file']
 export function parse(argv: string[]) {
-  const positional: string[] = [], flags: Flags = {}; let forwarded: string[] = []
+  const positional: string[] = [], flags: Flags = {}, repeated: Record<string, string[]> = {}; let forwarded: string[] = []
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index]!
     if (arg === '--') { forwarded = argv.slice(index + 1); break }
     if (!arg.startsWith('--')) { requireValue(!arg.startsWith('-'), 'Use long options such as --help'); positional.push(arg); continue }
     const split = arg.indexOf('='), key = arg.slice(2, split < 0 ? undefined : split)
     requireValue(Object.hasOwn(options, key), `Unknown option --${key}`)
-    requireValue(!Object.hasOwn(flags, key), `Duplicate option --${key}`)
+    requireValue(!Object.hasOwn(flags, key) || repeatable.includes(key), `Duplicate option --${key}`)
     if (options[key] === 'boolean') { requireValue(split < 0, `--${key} does not take a value`); flags[key] = true }
     else {
       const value = split < 0 ? argv[++index] : arg.slice(split + 1)
       requireValue(value !== undefined && value.length > 0 && !value.startsWith('--'), `--${key} needs a value`)
       flags[key] = value
+      if (repeatable.includes(key)) (repeated[key] ??= []).push(value)
     }
   }
   const target = positional[0] === 'release' && positional.length === 2 ? positional[1]! : ''
   const key = target ? 'release' : positional.join(' ')
   requireValue(!(flags.banner && flags['no-banner']), 'Use only one of --banner or --no-banner')
   requireValue(!(flags.interactive && flags['non-interactive']), 'Use only one of --interactive or --non-interactive')
-  return { key, flags, forwarded, ...(target ? { target } : {}) }
+  return { key, flags, forwarded, ...(Object.keys(repeated).length ? { repeated } : {}), ...(target ? { target } : {}) }
 }
 export function help(key = ''): string {
   if (Object.hasOwn(describedHelp, key)) return `rds ${key}\nOptions: ${[...Object.keys(globalOptions), ...commands[key]!].map(x => `--${x}${options[x] === 'string' ? ' <value>' : ''}`).join(' ')}\n${describedHelp[key]}\n`
@@ -210,6 +223,7 @@ export async function main(argv: string[], runner?: Runner, log: (message: strin
   if (typeof flags.config === 'string') flags.config = resolve(cwd, flags.config)
   const loaded = await loadConfig(cwd, typeof flags.config === 'string' ? flags.config : undefined)
   const ctx = new Context(loaded.root, loaded.config, flags, runner, log)
+  ctx.repeated = parsed.repeated ?? {}
   onContext?.(ctx)
   const [family, action] = key.split(' ')
   switch (family) {
@@ -242,6 +256,7 @@ export async function main(argv: string[], runner?: Runner, log: (message: strin
     case 'release': await release(ctx, target ?? ''); break
     case 'artifact': await artifactCheck(ctx); break
     case 'doctor': await doctor(ctx); break
+    case 'seo': await seoCheck(ctx); break
     case 'esp32':
       if (log === console.log && flags.format === 'json') ctx.log = message => console.error(message)
       await (action === 'ports' ? esp32Ports(ctx, log) : firmwareSize(ctx, log)); break
@@ -254,6 +269,7 @@ export async function main(argv: string[], runner?: Runner, log: (message: strin
     case 'cloudflare': await cloudflare(ctx, action!); break
     case 'hosting': await hostingReset(ctx, undefined, undefined, action as 'reset' | 'drop' | 'recreate'); break
     case 'hostinger': await hostinger(ctx, action!); break
+    case 'bundle': await bundleNode(ctx); break
     case 'browser': await browserPackage(ctx); break
     case 'bunny': await bunnyUpdate(ctx); break
     case 'prepare': await prepareRun(ctx); break

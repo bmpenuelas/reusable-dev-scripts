@@ -12,7 +12,10 @@ Copy the relevant config into your application as `reusable-dev-scripts.config.m
 | [vscode.config.mjs](vscode.config.mjs) | Existing compile alias and VS Code manifest |
 | [electron.config.mjs](electron.config.mjs) | Existing frontend build and Electron entry/builder config |
 | [swift.config.mjs](swift.config.mjs) | Existing SwiftPM product with plist, resources and entitlements |
-| [hosting.config.mjs](hosting.config.mjs) | Cloudflare Pages and Hostinger targets with API-token credentials in ignored files |
+| [hosting.config.mjs](hosting.config.mjs) | Cloudflare Pages, R2 and Hostinger targets with API-token credentials and R2 S3 keys in ignored files |
+| [bundle.config.mjs](bundle.config.mjs) | `bundle node`: a self-contained npm application from a workspace package, and `hostinger deploy --bundle` |
+| [zone.config.mjs](zone.config.mjs) | `cloudflare setup-zone`: a proxied CNAME, cache rules, security headers and zone settings in front of a Node origin |
+| [seo.config.mjs](seo.config.mjs) | `seo check`: a live site and a static export audited for SEO and link-preview metadata, with a noindex staging environment |
 | [services.config.mjs](services.config.mjs) | Backend/frontend monorepo with a local database, environment files, Prisma and a dev preparation profile |
 
 - Replace every synthetic ID, project name, source path, profile, and output path.

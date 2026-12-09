@@ -179,13 +179,15 @@ Each command below starts with `rds`. Configure only the modules you use.
 | VS Code | `vscode package`, `publish` |
 | Electron | `electron dev`, `assets`, `clean`, `build`, `notarize`, `check-signing-identity` |
 | Native Swift | `swift icons`, `bundle` |
-| Cloudflare | `cloudflare setup-pages`, `deploy-worker`, `migrate-d1` (`--local` for the local database), `d1-status`, `seed-d1`, `backup-d1`, `types`, `check-worker`, `deploy-pages`, `push-secrets`, `status`, `promote`, `rollback` |
+| Cloudflare | `cloudflare setup-pages`, `setup-r2`, `setup-zone`, `zone-status`, `deploy-worker`, `migrate-d1` (`--local` for the local database), `d1-status`, `seed-d1`, `backup-d1`, `types`, `check-worker`, `deploy-pages`, `push-secrets`, `status`, `promote`, `rollback` |
 | Hostinger | `hostinger setup`, `deploy`, `status` |
+| Node bundle | `bundle node`: a self-contained npm application directory from a workspace package (`hostinger deploy --bundle` builds it first) |
 | Hosting reset | `hosting reset`, `drop`, `recreate` (destructive, unprotected environments only) |
 | Browser extensions | `browser package` |
 | Bunny backup route | `bunny update` (steps from `bunny.update.<env>`) |
 | Local development | `prepare`, `dev start`, `dev tabs`, `net address`, `wait tcp`, `wait http`, `env template`, `validate`, `generate`, `check`, `prisma migrate`, `status` |
 | App links | `app-links generate`, `check` |
+| SEO audit | `seo check` (read-only metadata audit of live URLs or built HTML: status and redirects, title, description, canonical, robots, Open Graph, Twitter, JSON-LD, hreflang, robots.txt, sitemaps, bot user agents; `--json`, `--strict`) |
 | Pinned downloads | `vendor update`, `install`, `lock`, `check` (files, unpacked archives, GitHub release assets) |
 | Firmware tooling | `platformio -- <pio arguments>`, `esp32 check-size`, `esp32 ports` |
 

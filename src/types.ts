@@ -100,6 +100,8 @@ export interface Config {
   vscode?: { root?: string; prepare?: Command[]; noDependencies?: boolean; output?: string };
   cloudflare?: { credentialsFile?: string; targets: Record<string, CloudflareTarget> };
   hostinger?: { credentialsFile?: string; targets: Record<string, HostingerTarget> };
+  /** Self-contained npm application directories built from workspace packages; see `bundle node`. */
+  bundles?: Record<string, BundleTarget>;
   browser?: { root?: string; directory: string; output: string; prepare?: Command[] };
   appLinks?: AppLinks;
   /** Files downloaded over HTTPS and pinned by SHA-256 in a committed lock file; see `vendor update|install|check`. `root` is the base of every `path`; `lockFile` defaults to vendor.lock.json inside it. */
@@ -108,7 +110,7 @@ export interface Config {
   prepare?: { steps: Record<string, PrepareStep>; profiles: Record<string, (string | readonly string[])[]> };
   wait?: { targets: Record<string, WaitTarget> };
   env?: { directory?: string; module: string; environments?: string[]; autoCreate?: string[]; hints?: { template?: string; generate?: string } };
-  prisma?: { root?: string; envFile: string; variable?: string };
+  prisma?: { root?: string; envFile: string; variable?: string; /** Name of a `hostinger.targets` entry whose database this envFile points at: makes `prisma migrate` default to `--via-ssh` over that target's `ssh`. */ hostingerTarget?: string };
   /** `rds bunny update --env <name>`: per environment, four argv steps. `inspect` prints one JSON line {"state":"live"|"parked"|"missing","settings":boolean,"rules":boolean}; `publish` runs only for a live route without rule drift; `connect` runs only when `settings` is true; `verify` runs last. `{env}` becomes the environment. */
   bunny?: { update?: Record<string, BunnyUpdateSteps> };
   /** `root` is the directory with platformio.ini. `coreDir` becomes PLATFORMIO_CORE_DIR unless the environment already sets it (absolute, or relative to the config root). */
@@ -118,6 +120,8 @@ export interface Config {
   release?: { targets: Record<string, ReleaseTarget> };
   /** `rds artifact check --profile <name>`: what a build output must and must not contain. */
   artifactChecks?: Record<string, { require?: ArtifactRule[]; forbid?: ArtifactRule[] }>;
+  /** `rds seo check`: SEO and social-sharing metadata audit of live URLs or built HTML files. */
+  seo?: { targets: Record<string, SeoConfigTarget> };
 }
 /** `files` is a glob over the paths in the artifact (default every file). `contains` are literal strings; `{env}` expands. */
 export interface ArtifactRule { files?: string; contains?: string[] }
@@ -235,9 +239,34 @@ export interface EnvModule {
   header?(environment: string): string[];
 }
 
-export interface CloudflareSettings { kind: 'worker' | 'pages'; root?: string; config?: string; directory?: string; projectName?: string; accountId?: string; domains?: string[]; secretsFile?: string; secretNames?: string[]; /** Named subsets of secret names for `push-secrets --group <name>`, so a project that enables providers one at a time needs one target. */ secretGroups?: Record<string, string[]>; commitDirty?: boolean; branch?: string; wranglerEnv?: string | false; prepare?: Command[]; /** Pages: the zone that hosts `domains`; `setup-pages` then also keeps a proxied CNAME to the project for each domain. */ zoneId?: string; /** Pages: with `zoneId` and one apex domain, `setup-pages` redirects www to it (proxied CNAME plus a Single Redirect rule). */ wwwRedirect?: boolean; /** Identifier of that redirect rule; defaults to rds_www_redirect. Keep an existing rule's ref to adopt it. */ redirectRef?: string; /** Worker: D1 database name for `migrate-d1`, `seed-d1` and `backup-d1`. */ d1Database?: string; /** Worker: SQL file (relative to the target root) that `seed-d1` runs against the local database. */ d1Seed?: string; /** Worker: file (relative to the target root) that `types` writes and checks; Wrangler's default when omitted. */ typesFile?: string; /** Worker: a project module (path relative to the config root) whose `secrets` function adds project rules to `push-secrets`; see SecretsModule. */ secretsModule?: string }
+export interface CloudflareSettings { kind: 'worker' | 'pages' | 'r2' | 'zone'; root?: string; config?: string; directory?: string; projectName?: string; accountId?: string; domains?: string[]; secretsFile?: string; secretNames?: string[]; /** Named subsets of secret names for `push-secrets --group <name>`, so a project that enables providers one at a time needs one target. */ secretGroups?: Record<string, string[]>; commitDirty?: boolean; branch?: string; wranglerEnv?: string | false; prepare?: Command[]; /** Pages: the zone that hosts `domains`; `setup-pages` then also keeps a proxied CNAME to the project for each domain. */ zoneId?: string; /** Pages: with `zoneId` and one apex domain, `setup-pages` redirects www to it (proxied CNAME plus a Single Redirect rule). */ wwwRedirect?: boolean; /** Identifier of that redirect rule; defaults to rds_www_redirect. Keep an existing rule's ref to adopt it. */ redirectRef?: string; /** Worker: D1 database name for `migrate-d1`, `seed-d1` and `backup-d1`. */ d1Database?: string; /** Worker: SQL file (relative to the target root) that `seed-d1` runs against the local database. */ d1Seed?: string; /** Worker: file (relative to the target root) that `types` writes and checks; Wrangler's default when omitted. */ typesFile?: string; /** Worker: a project module (path relative to the config root) whose `secrets` function adds project rules to `push-secrets`; see SecretsModule. */ secretsModule?: string; /** R2: bucket name for `setup-r2` (3-63 characters, lowercase letters, digits and hyphens, no hyphen at either end). */ bucket?: string; /** R2: data jurisdiction; sent as the `cf-r2-jurisdiction` header and used in the bucket token resource. */ jurisdiction?: R2Jurisdiction; /** R2: location hint used only when the bucket is created. */ locationHint?: R2LocationHint; /** R2: the bucket's complete CORS rule set (replaces the remote rules when they differ). */ cors?: R2CorsRule[]; /** R2: the bucket's complete lifecycle rule set (replaces the remote rules, including Cloudflare's default multipart abort rule, when they differ). */ lifecycle?: R2LifecycleRule[]; /** R2: where `setup-r2` writes S3 credentials for a bucket-scoped token it creates when the file has none. */ credentials?: R2Credentials; /** Zone: DNS records that `setup-zone` creates when missing (zoneId is required). */ records?: ZoneRecord[]; /** Zone: Cache Rules (phase http_request_cache_settings), managed by `ref`. */ cacheRules?: ZoneCacheRule[]; /** Zone: Single Redirect rules (phase http_request_dynamic_redirect), managed by `ref`. */ redirectRules?: ZoneRedirectRule[]; /** Zone: response header Transform Rules (phase http_response_headers_transform), managed by `ref`. */ headerRules?: ZoneHeaderRule[]; /** Zone: WAF custom rules (phase http_request_firewall_custom), managed by `ref`. */ wafCustomRules?: ZoneWafRule[]; /** Zone: rate limiting rules (phase http_ratelimit), managed by `ref`. */ rateLimitRules?: ZoneRateLimitRule[]; /** Zone: Cloudflare plan the limits for wafCustomRules and rateLimitRules are checked against: free (default), pro, business, enterprise. Another name only warns. */ plan?: string; /** Zone: zone settings that are patched only when they differ. */ settings?: ZoneSettings }
+export type R2Jurisdiction = 'default' | 'eu' | 'fedramp'
+export type R2LocationHint = 'wnam' | 'enam' | 'weur' | 'eeur' | 'apac' | 'oc'
+export type R2Method = 'GET' | 'PUT' | 'HEAD' | 'POST' | 'DELETE'
+/** `origins` are https origins; `http://localhost[:port]` is accepted only when the selected environment is development. */
+export interface R2CorsRule { origins: string[]; methods: R2Method[]; headers?: string[]; exposeHeaders?: string[]; maxAgeSeconds?: number }
+/** At least one of `deleteAfterDays` and `abortMultipartAfterDays`. An omitted prefix applies the rule to every object. */
+export interface R2LifecycleRule { id: string; prefix?: string; deleteAfterDays?: number; abortMultipartAfterDays?: number }
+/** `file` is a project-contained, Git-ignored dotenv file; `tokenName` names the created account API token; `access` defaults to read-write. */
+export interface R2Credentials { file: string; tokenName: string; access?: 'read-write' | 'read' }
 export interface CloudflareTarget extends CloudflareSettings { environments?: Record<string, Partial<CloudflareSettings>> }
-export interface HostingerSettings { domain?: string; username?: string; directory?: string; envFile?: string; excludeEnv?: string[]; databaseVariable?: string; nodeVersion?: 22 | 24; entryFile?: string; buildScript?: string; cron?: { command: string; schedule: string } }
+export interface HostingerSettings { /** Name of a `bundles` entry: `hostinger deploy --bundle` builds it first and uploads its output. */ bundle?: string; domain?: string; username?: string; directory?: string; envFile?: string; excludeEnv?: string[]; databaseVariable?: string; nodeVersion?: 22 | 24; entryFile?: string; buildScript?: string | false; /** SSH connection to the hosting account; used by `prisma migrate --via-ssh|--tunnel` for this target. */ ssh?: HostingerSsh; /** One cron job (without `name`: matched by command, never removed) or a list of named, managed jobs. */ cron?: HostingerCron | HostingerCron[] }
+export interface HostingerCron { /** Required in a list: identifies the managed job (letters, digits, dot, dash, underscore). */ name?: string; command: string; schedule: string }
+export interface HostingerSsh {
+  host: string
+  /** Default 65002, the port Hostinger shared hosting uses (not verified against your plan). */
+  port?: number
+  /** Default: the target's `username`. */
+  user?: string
+  /** Private key file passed to ssh -i; relative to the configuration root. Default: the ssh agent / default keys. */
+  identityFile?: string
+  /** Deployed application directory on the host (absolute, or relative to the SSH home). Default `domains/<domain>/nodejs`. */
+  appDir?: string
+  /** Environment file on the host that holds the production variables, relative to appDir or absolute. Default `.env`. */
+  envFile?: string
+  /** Directory with the host's node/npx, prepended to PATH for the remote command. */
+  nodeBinDir?: string
+}
 export interface HostingerTarget extends HostingerSettings { environments?: Record<string, Partial<HostingerSettings>> }
 /** What `secretsModule.secrets` receives. `values` is the strictly parsed secrets file (a frozen copy); `file` is its absolute path. */
 export interface SecretsInput { environment: string; target: string; /** The `--group` of this upload, when one was given. */ group?: string; file: string; root: string; values: Readonly<Record<string, string>> }
@@ -247,3 +276,87 @@ export interface SecretsInput { environment: string; target: string; /** The `--
  * values to upload: the input plus anything the project derives or overrides. Only names in `secretNames` are sent.
  */
 export interface SecretsModule { secrets(input: SecretsInput): Record<string, string> | Promise<Record<string, string>> }
+/** An extra file or directory copied into a bundle. `from` is relative to the config root, `to` to the bundle (default: the base name of `from`). `{env}` and `{name}` expand. */
+export interface BundleInclude { from: string; to?: string; optional?: boolean }
+/** A path that must exist before bundling; `hint` says which build creates it. */
+export interface BundleRequirement { path: string; hint?: string }
+export interface BundleSettings {
+  /** Workspace package directory, relative to the config root. */
+  package: string
+  /** Output directory inside the project. Default `deploy/{name}-{env}` (`deploy/{name}` without an environment). */
+  output?: string
+  /** Paths inside the package to copy. Default: the package.json `files` field, else `dist`. */
+  files?: string[]
+  include?: BundleInclude[]
+  require?: BundleRequirement[]
+  /** `vendor` (default) copies workspace dependencies into `vendor/<safe-name>/`; `error` refuses them. */
+  workspaceDependencies?: 'vendor' | 'error'
+  /** devDependencies the host needs at install or build time; they move to `dependencies`. */
+  keepDevDependencies?: string[]
+  dependencies?: { add?: Record<string, string>; remove?: string[] }
+  /** Allow-list: only these package.json scripts stay in the output (everything else, including dev and destructive scripts, is dropped). Applied before `scripts`. Install hooks (postinstall, prepare, ...) must be listed to stay. */
+  keepScripts?: string[]
+  /** Remove the `build` script, and make `hostinger deploy --bundle` tell the host to run no build: for a bundle that is uploaded already built. Conflicts with a `scripts.build` command. */
+  skipHostBuild?: boolean
+  /** Overrides of the output package.json scripts (after `keepScripts`); `null` removes one. */
+  scripts?: Record<string, string | null>
+  /** Shallow overrides of the output package.json, for example `engines` or `type`. */
+  packageJson?: Record<string, unknown>
+  /** Write bundle-manifest.json (file list, SHA-256, source versions). Default true. */
+  manifest?: boolean
+}
+export interface BundleTarget extends BundleSettings { environments?: Record<string, Partial<BundleSettings>> }
+
+export type SeoRuleLevel = 'error' | 'warn' | 'off'
+/** What `rds seo check` audits and how. `baseUrl` expands `{env}` and `{lan-address}`. See docs/configuration.md. */
+export interface SeoTarget {
+  baseUrl?: string
+  /** Paths (resolved against baseUrl) or absolute http(s) URLs. */
+  urls?: string[]
+  /** Built HTML files or globs relative to the configuration root; checked offline against baseUrl. */
+  files?: string[]
+  /** Fetch /sitemap.xml (true, the default when there is a baseUrl), the given path or URL, or nothing (false). */
+  sitemap?: boolean | string
+  robots?: boolean
+  crawl?: { fromSitemap?: number; sample?: 'first' | 'spread' }
+  userAgent?: string
+  /** Each page is fetched again with these user agents; a different status or different metadata is reported. */
+  botUserAgents?: string[]
+  expectIndexable?: boolean
+  title?: { min?: number; max?: number }
+  description?: { min?: number; max?: number }
+  ogImage?: { minWidth?: number; minHeight?: number; check?: boolean }
+  requireJsonLdTypes?: string[]
+  rules?: Record<string, SeoRuleLevel>
+  /** Seconds per page, including redirects. */
+  timeout?: number
+  /** Largest HTML response read, in bytes. */
+  maxBytes?: number
+  /** Extra request headers; never credentials. */
+  headers?: Record<string, string>
+  /** Response time above which `response-time` warns (default 1500). */
+  slowMs?: number
+  /** Simultaneous requests (default 4). */
+  concurrency?: number
+}
+export interface SeoConfigTarget extends SeoTarget {
+  /** Environment whose overrides apply when `--env` is omitted (before the top-level defaultEnvironment). `false` runs the base target without any override; that needs a baseUrl without `{env}`. */
+  defaultEnvironment?: string | false
+  environments?: Record<string, Partial<SeoTarget>> }
+export interface ZoneRecord { type: 'A' | 'AAAA' | 'CNAME' | 'TXT'; name: string; content: string; proxied?: boolean; ttl?: number; comment?: string }
+export interface ZoneCacheRule {
+  ref: string; description?: string; expression: string; cache: boolean
+  edgeTtl?: { mode: 'respect_origin' | 'override_origin' | 'bypass_by_default'; default?: number; statusCodeTtl?: { code: number; ttl: number }[] }
+  browserTtl?: { mode: 'respect_origin' | 'override_origin' | 'bypass'; default?: number }
+  serveStale?: boolean; respectStrongEtags?: boolean
+  cacheKey?: { ignoreQueryStringsOrder?: boolean; excludeQueryStrings?: string[] | '*'; includeCookies?: string[] }
+}
+export interface ZoneRedirectRule { ref: string; description?: string; expression: string; /** A static URL, or an expression such as `wildcard_replace(...)` or `concat(...)`. */ target: string; status: 301 | 302 | 307 | 308; preserveQueryString?: boolean }
+export interface ZoneHeaderRule { ref: string; description?: string; expression: string; set?: Record<string, string>; remove?: string[] }
+export interface ZoneSettings { alwaysUseHttps?: boolean; minTlsVersion?: '1.0' | '1.1' | '1.2' | '1.3'; tls13?: boolean; http3?: boolean; brotli?: boolean; crawlerHints?: boolean; earlyHints?: boolean; securityLevel?: 'essentially_off' | 'low' | 'medium' | 'high' | 'under_attack' }
+
+export type ZoneRuleAction = 'block' | 'challenge' | 'js_challenge' | 'managed_challenge' | 'log'
+/** WAF custom rule. `response` customizes a block action. */
+export interface ZoneWafRule { ref: string; description?: string; expression: string; action: ZoneRuleAction; response?: { status: number; contentType: string; content: string } }
+/** Rate limiting rule: more than `requests` matching requests per `period` seconds from one `characteristics` key trigger `action` for `mitigationTimeout` seconds. */
+export interface ZoneRateLimitRule { ref: string; description?: string; expression: string; action: ZoneRuleAction; requests: number; period: number; mitigationTimeout: number; /** Default ['cf.colo.id', 'ip.src']. */ characteristics?: string[]; countingExpression?: string }

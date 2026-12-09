@@ -9,6 +9,8 @@ import type { Context } from './context.js'
 import type { CloudflareSettings, SecretsModule } from './types.js'
 import { credentials, payload, record, remoteJson, rows } from './remote.js'
 import { cloudflareRelease } from './cloudflare-releases.js'
+import { setupR2 } from './cloudflare-r2.js'
+import { zoneCommand } from './cloudflare-zone.js'
 
 const api = 'https://api.cloudflare.com/client/v4'
 type Fetcher = typeof fetch
@@ -158,7 +160,11 @@ export async function cloudflare(ctx: Context, action: string, fetcher: typeof f
   requireValue(base, 'Select a configured Cloudflare target with --target')
   const target = unscoped ? { ...base } : { ...base, ...base.environments?.[ctx.environment] }
   const root = ctx.path(target.root ?? '.')
-  requireValue(['worker', 'pages'].includes(target.kind), 'Cloudflare target kind must be worker or pages')
+  requireValue(['worker', 'pages', 'r2', 'zone'].includes(target.kind), 'Cloudflare target kind must be worker, pages, r2 or zone')
+  if (action === 'setup-r2') { await setupR2(ctx, target, root, fetcher); return }
+  if (action === 'setup-zone' || action === 'zone-status') { await zoneCommand(ctx, action, target, root, fetcher); return }
+  requireValue(target.kind !== 'r2', 'An R2 target supports only setup-r2')
+  requireValue(target.kind !== 'zone', 'A zone target supports only setup-zone and zone-status')
   const wranglerEnv = unscoped || target.wranglerEnv === false || (target.wranglerEnv === undefined && ctx.implicitEnvironment) ? undefined : target.wranglerEnv ?? ctx.environment
   const branch = ctx.string('branch', target.branch ?? (ctx.environment === 'production' || ctx.implicitEnvironment ? 'main' : ctx.environment))
   if (action === 'status' || action === 'd1-status' || action === 'promote' || action === 'rollback') {

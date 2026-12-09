@@ -42,7 +42,7 @@ Under `--non-interactive`, tools and hooks receive `CI=true` and are not handed 
 | `cloudflare deploy-worker` | Adds Wrangler's `--strict`, so conflicting remote changes abort the upload | Overrides them without asking |
 | `cloudflare push-secrets` | Uploads only if `wrangler secret list` confirms the Worker exists | Skips the check; Wrangler creates a missing Worker |
 | `cloudflare deploy-pages` | Wrangler fails for a missing project; create it with `setup-pages` | Not accepted |
-| `cloudflare setup-pages`, `promote`, `rollback`, `hostinger setup`, `deploy` | Require `--yes`, as always | Approves |
+| `cloudflare setup-pages`, `setup-r2`, `setup-zone`, `promote`, `rollback`, `hostinger setup`, `deploy` | Require `--yes`, as always | Approves |
 | `hosting reset`, `drop`, `recreate` | Require all three confirmation flags, as always | One of the three |
 | `prisma migrate` | A protected environment requires `--confirm-host` | Not accepted |
 | `bunny update` | A protected environment requires `--allow-production` and runs its `production.verify` hooks first | Not accepted |
@@ -53,7 +53,7 @@ Under `--non-interactive`, tools and hooks receive `CI=true` and are not handed 
 
 The remaining commands ask nothing of their own and need no extra flag. `dev start`, `electron dev`, `media view` and `capacitor live` still run until stopped. A dry-run does not require approvals.
 
-Under `--interactive`, `rds` asks `[y/N]` for `setup-pages`, `promote`, `rollback` and `hostinger setup`/`deploy`, and asks before `push-secrets` when it cannot confirm that the Worker exists. For `hosting reset`, `drop` and `recreate` you type the domain and project names instead of passing the confirmation flags; a flag with a wrong value fails without asking. Wrangler, `vsce` and Capacitor keep asking their own questions. When there is nobody to ask (no terminal, or `CI` set), `migrate-d1`, `deploy-worker` and `vscode` apply the `--non-interactive` checks instead of letting the tool answer, and `rds`'s own questions fail.
+Under `--interactive`, `rds` asks `[y/N]` for `setup-pages`, `setup-r2`, `setup-zone`, `promote`, `rollback` and `hostinger setup`/`deploy`, and asks before `push-secrets` when it cannot confirm that the Worker exists. For `hosting reset`, `drop` and `recreate` you type the domain and project names instead of passing the confirmation flags; a flag with a wrong value fails without asking. Wrangler, `vsce` and Capacitor keep asking their own questions. When there is nobody to ask (no terminal, or `CI` set), `migrate-d1`, `deploy-worker` and `vscode` apply the `--non-interactive` checks instead of letting the tool answer, and `rds`'s own questions fail.
 
 ## Paths, environments and hooks
 
@@ -341,6 +341,9 @@ Select `--target` when more than one exists. **An environment is required** (pas
 - `status [--branch <name>]`: shows the active Worker deployment and its version percentages, or the canonical production deployment / newest successful preview for the exact Pages branch. The optional branch override is only for Pages. Status makes no updates and does not run hooks.
 - `promote --version-id <uuid> --yes`: sends 100% of the selected Worker's traffic to an existing version without building or uploading it. `rollback --version-id <uuid> --yes` does the same for a version that served traffic in that Worker's recent deployment history. For Pages, use `rollback --deployment-id <uuid> --yes` on the configured production branch; preview deployments cannot be rolled back or promoted. See [release inspection and control](hosting.md#release-inspection-and-control) for guards and prerequisites.
 - `setup-pages`: creates the Direct Upload project and its custom domains (needs `--yes`). With `zoneId` it also keeps a proxied CNAME from each domain to `<projectName>.pages.dev`: a missing record is created, an unproxied one is made proxied, and a record that points anywhere else fails the command instead of being re-pointed. `wwwRedirect: true` (requires `zoneId` and exactly one domain, which must be the zone apex or the step is skipped) additionally keeps a proxied `www` CNAME to the apex and a Single Redirect rule identified by `redirectRef` (default `rds_www_redirect`): 301, path and query kept. Other redirect rules in the zone are never changed. A pre-existing `www` record that is not exactly that CNAME fails the command.
+- `setup-r2`: for a target with `kind: 'r2'` (needs `--yes`; protected environments need `--allow-production`). Steps, in order, each printing one `[rds]` line: (1) the bucket is read and created with its `locationHint` only when missing; an existing bucket in another location or jurisdiction gets a warning and is never recreated. `jurisdiction` is sent as the `cf-r2-jurisdiction` header on every bucket request. (2) With `cors`, the remote rules are read and replaced by the configured set only when they differ (rule order, remote rule ids and header-name case are ignored). `http://localhost[:port]` origins are refused outside the `development` environment. (3) With `lifecycle`, the same for lifecycle rules; days become `Age` conditions in seconds. A replacement removes every rule that is not configured, including Cloudflare's default multipart abort rule, and `lifecycle: []` removes them all. (4) With `credentials`, and only when the file holds neither `R2_ACCESS_KEY_ID` nor `R2_SECRET_ACCESS_KEY`: an account API token named `tokenName` is created with the permission group "Workers R2 Storage Bucket Item Write" (or "... Read" for `access: 'read'`) on that one bucket, and `R2_ACCESS_KEY_ID` (the token id), `R2_SECRET_ACCESS_KEY` (the SHA-256 hex of the token value) and `R2_TOKEN_ID` are appended to the file, which is then mode 0600. A file with only part of these keys fails. Existing keys are never replaced: to rotate, delete the token in the dashboard, remove the three lines and run again. The credentials file must stay inside the project and must be Git-ignored and untracked (checked before any provider request; when Git or a repository is not available the check is skipped with a warning). When the provisioning token may not create tokens (HTTP 403), the command fails with the manual steps and writes nothing. `--dry-run` prints the plan and makes no provider request.
+- `setup-zone [--update-records] [--prune]` (also manages `wafCustomRules` and `rateLimitRules`, see [configuration](configuration.md#cloudflare-zone-rules)): for a target with `kind: 'zone'` (needs `--yes`; protected environments need `--allow-production`; `--dry-run` prints the intended changes without any request). It reads the zone, plans every change, and only then writes, in this order: DNS records, the rules of each phase (`cacheRules` in `http_request_cache_settings`, `redirectRules` in `http_request_dynamic_redirect`, `headerRules` in `http_response_headers_transform`), then zone settings. Records: a missing record is created; an existing record of the same type and name whose content or proxying differs is reported and the command fails before changing anything, unless `--update-records` is given (then it is updated); a record that cannot coexist with another type at the same name (a CNAME) is a failure; records are never deleted. Rules: only rules whose `ref` is configured are created (appended after the existing rules) or updated in place when they differ; every other rule keeps its place and content. `--prune` also deletes rules whose `ref` starts with `rds_` and is no longer configured (it reads every phase, even one with nothing configured); without it they are reported and kept. Settings are patched only when the current value differs. A second run with no changes makes only reads.
+- `zone-status`: read-only. Prints every record, rule and setting as current or different and fails when anything differs, so it can gate CI. Needs no `--yes`.
 - `push-secrets [--secrets-file <path>] [--group <name>]`: reads the secrets file, optionally applies the project's own rules, checks an explicit name allowlist and sends JSON on stdin to `wrangler secret bulk`. Other variables cannot be uploaded. Because the values arrive on stdin, Wrangler cannot ask here: without `--non-interactive` or `--interactive` it creates a missing Worker without asking. With either, `rds` first runs `wrangler secret list` and, if that fails for any reason, stops (or asks) unless `--yes` is given. The order is: production guard, read and parse the file, `secretsModule`, then the `prepare` hooks, then the upload, so a rejected file causes no side effects. `--secrets-file` replaces `secretsFile` for one run and must stay inside the project.
 
   The file is `.json` (an object) or NAME=value lines read **strictly**: a line that is not `NAME=value`, a repeated name and an unterminated quoted value are errors (naming the line or variable, never a value); names are upper-case letters, digits and underscore; a value may be quoted with `"`, `'` or a backtick and then continues over lines until one ends with that quote; `
@@ -444,11 +447,19 @@ export const outputs = (env, config) => [{ path: `.env.${env}`, content: `API_UR
 
 ### Prisma migrations
 
-`rds prisma migrate|status --env <name> [--confirm-host <host>]` (`--env` may be omitted when `defaultEnvironment` is configured)
+`rds prisma migrate|status --env <name> [--confirm-host <host>] [--via-ssh | --tunnel | --local] [--hostinger-target <name>]` (`--env` may be omitted when `defaultEnvironment` is configured)
 
-`prisma: { root?, envFile, variable? }`. The database URL is read from `variable` (default `DATABASE_URL`) in `envFile`, a dotenv path relative to the config root where `{env}` becomes the environment. Generate that file first, for example with `rds env generate`. `migrate` runs `prisma migrate deploy` and `status` runs `prisma migrate status` from `root`, using the project's own `prisma` package. The URL is handed to Prisma through its environment, never logged; the host is shown.
+`prisma: { root?, envFile, variable?, hostingerTarget? }`. The database URL is read from `variable` (default `DATABASE_URL`) in `envFile`, a dotenv path relative to the config root where `{env}` becomes the environment. Generate that file first, for example with `rds env generate`. `migrate` runs `prisma migrate deploy` and `status` runs `prisma migrate status` from `root`, using the project's own `prisma` package. The URL is handed to Prisma through its environment, never logged; the host is shown.
 
 `migrate` is a mutation guard: a protected environment needs `--allow-production` and passes the production verification hooks. It then needs the database host as confirmation, either typed at the prompt or given as `--confirm-host`; without a terminal or with `--non-interactive` the flag is required. A host that does not match stops the command before Prisma starts. Local development databases keep using your own `prisma migrate dev` script. Dry-run plans without reading anything beyond the environment file.
+
+A hosted database URL is often server-local (`127.0.0.1:3306` on the host), which the local machine cannot reach. With `prisma.hostingerTarget` (or `--hostinger-target`) naming a Hostinger target that has an `ssh` block, there are three modes:
+
+- `--via-ssh` (the default for such a target): runs `cd <appDir> && NODE_OPTIONS=--env-file=<envFile> npx --no-install prisma migrate deploy|status` on the host over the target's SSH connection. The migration uses the application bundle that is deployed (so `prisma` and the migrations must be in the bundle, see `keepDevDependencies`) and the host's own env file; no local env file is read and the URL never travels. The confirmation host for production is the SSH host. Trade-offs: needs SSH access and a deployed app, and migrates the deployed schema version, not your working tree.
+- `--tunnel`: opens `ssh -N -L 127.0.0.1:<free port>:<url host>:<url port>`, waits for the port, runs the local `prisma migrate` with the URL rewritten to `127.0.0.1:<port>` for that run only, then closes the tunnel. It migrates with your local Prisma and migrations (no deploy needed), but needs a working local Prisma and a host that allows SSH port forwarding.
+- `--local`: the previous behavior (the URL from `envFile` as it is). Only one of the three flags may be given.
+
+The `ssh` block is `{ host, port? (65002), user? (the target username), identityFile?, appDir? (domains/<domain>/nodejs), envFile? (.env, relative to appDir), nodeBinDir? }`. The default port, app directory and the use of `NODE_OPTIONS=--env-file` on the host are unverified against a real Hostinger account.
 
 ### Bunny route update
 
@@ -547,6 +558,97 @@ appLinks: {
 
 Files go to `<directory>/.well-known/assetlinks.json` and `apple-app-site-association`, relative to the config root. Every identity, SHA-256 certificate fingerprint and path pattern is explicit: nothing is read from signing keys or native projects. Configure only the platforms you publish. `check` compares what the files declare, so formatting, line endings, component comments and an empty legacy `apps` list do not matter; order does, because Apple uses the first matching component. `generate` leaves an equivalent file untouched and refuses, before writing anything, to overwrite a file that declares something it does not manage (`webcredentials`, `appclips`, exclusions or query components, other Android relations or targets) or is not valid JSON; keep maintaining such a file yourself. Neither command changes DNS, headers, entitlements, manifests or signing, deploys, or verifies the hosted URL. Serve both files over HTTPS without redirects, with a JSON content type.
 
+## SEO check
+
+`rds seo check [--target <name>] [--env <name>] [--url <url-or-path>]... [--file <path>]... [--json] [--strict] [--max-urls <n>]`
+
+A read-only SEO and social-sharing metadata audit of any website: server-rendered, a static export or a live site. It sends GET requests only (http and https, at most 5 redirects, a bounded timeout and response size, `concurrency` simultaneous requests, never cookies or credentials) and prints at most 120 characters of an offending value, never a response body. The command exits non-zero on any error-level finding; `--strict` also fails on warnings. `--dry-run` prints the plan (target, base URL, URLs, files, bot user agents) and makes no request. Configure targets under `seo.targets` (see [SEO and social-sharing audit](configuration.md#seo-and-social-sharing-audit)); `--url` alone works without any configuration.
+
+- `--target <name>` selects an `seo.targets` entry (optional when exactly one is configured). With `--env`, the target's `environments.<name>` overrides apply, and `{env}` in `baseUrl` expands; a target with environments needs `--env` (or `defaultEnvironment`).
+- `--url <url-or-path>` and `--file <path-or-glob>` may be repeated. They replace the target's `urls`, `files` and `crawl`; every other setting stays. A path needs a `baseUrl` from the target; an absolute URL works without configuration (its origin becomes the base URL, so `robots.txt` and the sitemap are read from it too).
+- `--max-urls <n>` checks at most `n` URLs and files in total.
+- `--json` prints only the report on stdout: `{ ok, summary: { urls, errors, warnings, info }, pages: [{ url, source, finalUrl, status, ms, bytes }], findings: [{ rule, level, url, message, value? }] }`. The human output groups findings by URL (site files such as `robots.txt` and sitemaps first) and ends with a one-line summary.
+- `files` (`--file`) are built HTML files or globs (`*`, `**`, `?`) relative to the configuration root, read from disk and judged as if served from `baseUrl` (or, without one, from the origin of the first absolute canonical link). The part of the pattern before the first wildcard is the web root, so `dist/**/*.html` maps `dist/about/index.html` to `/about/`; a literal file maps relative to its own folder. File checks make no request: response, header, bot, robots.txt, sitemap and og:image fetch rules do not apply, and a trailing-slash difference between the canonical URL and the file's path is not reported. Symbolic links are skipped and every path must stay inside the project.
+- The library function `checkSeo(options)` from `reusable-dev-scripts` runs the same checks (`options` are a target plus `root`, `maxUrls` and an injectable `fetch`) and returns the report, so a project can assert on its own pages in a test. `baseUrl` must already be expanded there.
+
+With a `baseUrl`, the checker also reads `/robots.txt` (`robots: false` skips it) and the sitemap (`/sitemap.xml`, or `sitemap: '/path'`; `false` skips it; when the default path is missing it follows a `Sitemap:` line of `robots.txt`). A sitemap index is followed to its child sitemaps (up to 50). `crawl.fromSitemap: <n>` adds up to `n` more same-origin URLs from the sitemap, the first ones or spread evenly (`sample`).
+
+Every finding has a stable rule id and a level. Set `rules: { <id>: 'error' | 'warn' | 'off' }` on a target to change one; a milder case of a rule (for example a single redirect) reports `info` unless the rule is configured. The default levels:
+
+| Rule | Default | Reports |
+| --- | --- | --- |
+| `http-status` | error | The final response is not HTTP 200, or the request failed |
+| `redirect` | warn | More than one redirect (a single redirect is info); reports the final URL |
+| `content-type` | error | The response is not text/html |
+| `response-time` | warn | The response took longer than slowMs |
+| `page-size` | warn | The HTML is over 1 MiB or was cut at maxBytes |
+| `html-lang` | warn | The <html lang> attribute is missing or malformed |
+| `title` | error | No <title> |
+| `title-length` | warn | The title is shorter or longer than title.min/max |
+| `duplicate-title` | warn | Several checked URLs share a title |
+| `meta-description` | warn | No meta description |
+| `meta-description-length` | warn | The description is shorter or longer than description.min/max |
+| `duplicate-description` | warn | Several checked URLs share a description |
+| `viewport` | warn | No meta viewport with width=device-width |
+| `canonical` | warn | No canonical link |
+| `canonical-multiple` | error | More than one canonical link |
+| `canonical-absolute` | error | The canonical URL is empty, relative or not http(s) |
+| `canonical-origin` | error | The canonical URL is on another origin than baseUrl |
+| `canonical-mismatch` | warn | The canonical URL differs from the final URL of the page |
+| `robots-meta` | error | noindex (or, with expectIndexable false, a missing noindex) or nofollow in a robots meta tag |
+| `x-robots-tag` | error | The same check on the X-Robots-Tag response header |
+| `og-title` | warn | No og:title |
+| `og-description` | warn | No og:description |
+| `og-url` | warn | No og:url, or it differs from the canonical URL |
+| `og-type` | warn | No og:type |
+| `og-site-name` | info | No og:site_name |
+| `og-image` | warn | No og:image (warn), a relative URL (error) or plain http (warn) |
+| `og-image-fetch` | error | The og:image is unreachable or not an image/* response |
+| `og-image-size` | warn | The og:image is smaller than ogImage.minWidth x minHeight, unreadable, or its declared size is wrong |
+| `og-image-alt` | warn | No og:image:alt |
+| `twitter-card` | warn | No twitter:card, or an unknown card type |
+| `twitter-image` | warn | A summary card has neither twitter:image nor og:image |
+| `json-ld-parse` | error | A JSON-LD block is not valid JSON |
+| `json-ld-context` | warn | A JSON-LD block has no @context |
+| `json-ld-type` | warn | A JSON-LD node has no @type |
+| `json-ld-required` | error | A type in requireJsonLdTypes is missing |
+| `h1` | warn | No <h1> |
+| `h1-multiple` | warn | More than one <h1> |
+| `img-alt` | warn | Images without an alt attribute (counted) |
+| `hreflang` | error | An hreflang link has a relative URL, an invalid language code or a duplicate code |
+| `hreflang-x-default` | warn | hreflang links without an x-default entry |
+| `feed-link` | info | RSS or Atom discovery links found |
+| `oembed-link` | info | oEmbed discovery links found |
+| `theme-color` | info | No theme-color meta |
+| `manifest` | info | No web app manifest link |
+| `icon` | warn | No icon link |
+| `bot-status` | error | A bot user agent gets another status than the default user agent |
+| `bot-meta` | warn | A bot user agent sees different metadata than the default user agent |
+| `robots-fetch` | warn | robots.txt could not be fetched |
+| `robots-sitemap` | warn | robots.txt has no Sitemap: line |
+| `robots-disallow` | error | robots.txt disallows a checked URL for User-agent: * |
+| `sitemap-fetch` | warn | The sitemap could not be fetched (error when sitemap is configured explicitly) |
+| `sitemap-format` | error | The sitemap is not well-formed XML with a urlset or sitemapindex root |
+| `sitemap-limits` | error | More than 50,000 URLs or more than 50 MB in one sitemap file |
+| `sitemap-loc` | error | A <loc> is missing, relative, or on another host than baseUrl |
+| `sitemap-lastmod` | warn | A <lastmod> is not a W3C date |
+| `sitemap-image` | warn | An image:image entry has no absolute image:loc |
+
+Notes on specific rules:
+
+- `redirect`: the redirect chain is followed manually; a chain of two or more hops warns, a single hop is info, and the final URL is the value. The final response is what every other rule checks. More than 5 redirects is an `http-status` error.
+- `robots-meta` and `x-robots-tag`: with `expectIndexable` (default true), `noindex` is an error and `nofollow` a warning; with `expectIndexable: false` (staging), a page without `noindex` is the error. `none`, `googlebot:` and `bingbot:` directives are understood.
+- `canonical-*`: the canonical link must be single, absolute, on the origin of `baseUrl` and equal to the final URL of the page (otherwise `canonical-mismatch` warns). `og-url` is compared with the canonical URL.
+- `og-image*`: the image must be an absolute URL (https; plain http is not reported for `localhost` and `127.x`), reachable with HTTP 200 and an `image/*` content type, and at least `ogImage.minWidth` x `minHeight` (default 1200x630, read with `sharp`; declared `og:image:width/height` must match). `ogImage.check: false` skips the fetch. Each image URL is fetched once per run.
+- `twitter-card` and `twitter-image`: X falls back to `og:title`, `og:description` and `og:image`, so only `twitter:card` is required; a `summary` or `summary_large_image` card needs `twitter:image` or an `og:image`.
+- `json-ld-*`: every `application/ld+json` block must parse and have `@context`; every node (and every member of an `@graph`) needs `@type`; `requireJsonLdTypes` lists types that must appear anywhere in the page's JSON-LD (the `https://schema.org/` prefix is ignored).
+- `duplicate-title` and `duplicate-description` compare the checked pages only; a page reached through two inputs counts once.
+- `bot-status` and `bot-meta`: with `botUserAgents`, every page is fetched again with each user agent. A different status is an error; a different title, description, canonical, robots directive, Open Graph or Twitter tag, or redirect target is a warning. The label in the message is the first word of the user agent.
+- Sitemap rules apply per file: well-formed XML with a `urlset` or `sitemapindex` root, at most 50,000 URLs and 50 MB (uncompressed, `.gz` is accepted), absolute `<loc>` values on the host of `baseUrl`, `<lastmod>` as a W3C date, and `image:image` entries with an absolute `image:loc`. Problems of one kind are reported once per file with the count and the first value. `sitemap-fetch` is a warning for the default sitemap and an error when `sitemap` is configured or for a child of an index.
+- `robots-disallow`: a simple evaluation of the `User-agent: *` groups of `robots.txt` against each checked URL: the longest matching `Allow` or `Disallow` pattern wins (`Allow` on a tie), `*` and a trailing `$` are supported, and no match means allowed.
+
+Not covered: JavaScript rendering (the HTML as served is what is checked), search-engine behavior, structured-data eligibility beyond the rules above, and any page behind a login. Safety: no `Cookie` or `Authorization` header is ever sent; `headers` rejects credential-looking names and values.
+
 ## Hosting resources and API-token deployments
 
 Cloudflare Pages project creation and Hostinger Web/Cloud deployment mechanics are shared commands. See [the hosting guide](hosting.md) for typed targets, credentials, dry-run behavior, provider prerequisites, and safety boundaries. Application seeds, mock/demo policy, database migrations at build time, and content-retention decisions remain in the consuming project.
@@ -584,3 +686,7 @@ buildSettings: {
 - Android entries become Gradle project properties (`-PNAME=value`), read in `build.gradle` with `project.findProperty('NAME')`, for example to set a `BuildConfig` field or a manifest placeholder. iOS entries are appended to the Xcode archive arguments, shell-escaped so `$(inherited)` reaches Xcode literally.
 - Signing, version and build-configuration settings (iOS `CODE_SIGN*`, `DEVELOPMENT_TEAM`, `PROVISIONING_PROFILE*`, `PRODUCT_BUNDLE_IDENTIFIER`, `MARKETING_VERSION`, `CURRENT_PROJECT_VERSION`, `CONFIGURATION`, `SDKROOT`, `ARCHS`; Android `android.injected.*` and names containing signing, keystore, password, alias or version code/name) are rejected when the configuration loads.
 - iOS can enforce that a `testflight-only` build never ships: Xcode exports it as internal-testing-only. Android has no such enforcement; Google Play lets any internal-track build be promoted, so keep a custom Android kind out of production by process (never promote it) or distribute it outside Play.
+
+## Node bundles
+
+`rds bundle node --target <name> [--env <name>] [--dry-run]` builds a directory that installs and runs outside the monorepo, from the `bundles.<name>` entry. It makes no provider request, reads no credentials and needs no production approval; it writes only inside the project. `--env` is required only when the entry uses `{env}` or `environments` (an explicit `--env` also names the default output `deploy/<name>-<env>`; without any environment it is `deploy/<name>`). Order: select the settings and apply the environment override, check that every `require` path exists, discover the workspace (`pnpm-workspace.yaml` `packages`, else `package.json` `workspaces`), plan the files, rewrite dependencies, check that the output contains none of the files being read and stays inside the project (also through symlinks), print the plan, and only without `--dry-run` clean the output and write it. Any failure before the cleaning leaves an existing output untouched; `--dry-run` also fails on a missing `require` path or an unresolvable dependency. See [Node bundles](configuration.md#node-bundles) for the settings and rewriting rules.

@@ -10,6 +10,11 @@ import { validateVendor } from './vendor.js'
 import { validateLocaleRegistration } from './locale-registration.js'
 import { validateRelease } from './release.js'
 import { validateArtifactChecks } from './artifact-check.js'
+import { validateSeo } from './seo-rules.js'
+import { validateR2Setting } from './cloudflare-r2.js'
+import { validateZoneSetting } from './cloudflare-zone.js'
+import { validateBundles } from './bundle.js'
+import { hostingerCrons, validateHostingerSsh } from './hostinger.js'
 import { SECRET_PATTERN, SECRET_TOOLS } from './secret-scope.js'
 import { SIGNING_FIELDS } from './signing-inputs.js'
 import type { Config, Command } from './types.js'
@@ -19,7 +24,7 @@ export function validateConfig(value: unknown): Config {
   requireValue(value && typeof value === 'object' && !Array.isArray(value), 'Configuration must be an object')
   const data = value as Record<string, unknown>
   requireValue(data.version === 1, 'Configuration version must be 1')
-  const allowed = ['version', 'output', 'production', 'vue', 'expo', 'capacitor', 'android', 'store', 'electron', 'swift', 'vscode', 'cloudflare', 'browser', 'dev', 'wait', 'prepare', 'env', 'prisma', 'bunny', 'platformio', 'buildSettings', 'media', 'hostinger', 'defaultEnvironment', 'appLinks', 'vendor', 'protectedEnv', 'release', 'artifactChecks']
+  const allowed = ['version', 'output', 'production', 'vue', 'expo', 'capacitor', 'android', 'store', 'electron', 'swift', 'vscode', 'cloudflare', 'browser', 'dev', 'wait', 'prepare', 'env', 'prisma', 'bunny', 'platformio', 'buildSettings', 'media', 'hostinger', 'defaultEnvironment', 'appLinks', 'vendor', 'protectedEnv', 'release', 'artifactChecks', 'bundles', 'seo']
   for (const [key, section] of Object.entries(data)) {
     requireValue(allowed.includes(key), `Unknown configuration section: ${key}`)
     if (key !== 'version' && key !== 'defaultEnvironment') requireValue(section && typeof section === 'object' && !Array.isArray(section), `Invalid ${key} configuration`)
@@ -34,7 +39,7 @@ export function validateConfig(value: unknown): Config {
     electron: ['root', 'artifactName', 'url', 'start', 'assets', 'output', 'builderConfig', 'notaryProfile', 'prepare'],
     swift: ['root', 'executable', 'plist', 'resources', 'entitlements', 'output', 'identity', 'icon', 'iconOutput'],
     vscode: ['root', 'prepare', 'noDependencies', 'output'], cloudflare: ['targets', 'credentialsFile'], hostinger: ['targets', 'credentialsFile'], browser: ['root', 'directory', 'output', 'prepare'],
-    dev: ['root', 'processes', 'prepare'], prepare: ['steps', 'profiles'], wait: ['targets'], env: ['directory', 'module', 'environments', 'autoCreate', 'hints'], prisma: ['root', 'envFile', 'variable'], bunny: ['update'], platformio: ['root', 'coreDir'], buildSettings: ['android', 'ios'], vendor: ['root', 'lockFile', 'maxBytes', 'maxExtractedBytes', 'files']
+    dev: ['root', 'processes', 'prepare'], prepare: ['steps', 'profiles'], wait: ['targets'], env: ['directory', 'module', 'environments', 'autoCreate', 'hints'], prisma: ['root', 'envFile', 'variable', 'hostingerTarget'], bunny: ['update'], platformio: ['root', 'coreDir'], buildSettings: ['android', 'ios'], vendor: ['root', 'lockFile', 'maxBytes', 'maxExtractedBytes', 'files']
   }
   if (data.defaultEnvironment !== undefined) requireValue(typeof data.defaultEnvironment === 'string' && /^[a-zA-Z][\w-]*$/u.test(data.defaultEnvironment), 'defaultEnvironment must be an environment name')
   const keys = (entry: unknown, allowed: string[], label: string) => {
@@ -85,6 +90,7 @@ export function validateConfig(value: unknown): Config {
   }
   validateRelease(config.release)
   validateArtifactChecks(config.artifactChecks)
+  if (config.seo !== undefined) validateSeo(config.seo)
   if (config.appLinks !== undefined) validateAppLinks(config.appLinks)
   if (config.capacitor?.localeRegistration !== undefined) validateLocaleRegistration(config.capacitor.localeRegistration)
   for (const assets of [config.capacitor?.assets, config.electron?.assets, config.expo?.assets]) {
@@ -99,8 +105,8 @@ export function validateConfig(value: unknown): Config {
   validateBuildSettings(config.buildSettings)
   keys(config.store?.iosDevices, ['iphone', 'ipad', 'watch'], 'store.iosDevices')
   if (config.production?.environments) requireValue(Array.isArray(config.production.environments) && config.production.environments.length > 0 && config.production.environments.every(x => typeof x === 'string' && x.length), 'production.environments must be a non-empty string array')
-  const cloudflareFields = ['kind', 'root', 'config', 'directory', 'projectName', 'accountId', 'domains', 'secretsFile', 'secretNames', 'secretGroups', 'commitDirty', 'branch', 'wranglerEnv', 'prepare', 'zoneId', 'wwwRedirect', 'redirectRef', 'd1Database', 'd1Seed', 'typesFile', 'secretsModule']
-  const hostingerFields = ['domain', 'username', 'directory', 'envFile', 'excludeEnv', 'databaseVariable', 'nodeVersion', 'entryFile', 'buildScript', 'cron']
+  const cloudflareFields = ['kind', 'root', 'config', 'directory', 'projectName', 'accountId', 'domains', 'secretsFile', 'secretNames', 'secretGroups', 'commitDirty', 'branch', 'wranglerEnv', 'prepare', 'zoneId', 'wwwRedirect', 'redirectRef', 'd1Database', 'd1Seed', 'typesFile', 'secretsModule', 'bucket', 'jurisdiction', 'locationHint', 'cors', 'lifecycle', 'credentials', 'records', 'cacheRules', 'redirectRules', 'headerRules', 'wafCustomRules', 'rateLimitRules', 'plan', 'settings']
+  const hostingerFields = ['bundle', 'domain', 'username', 'directory', 'envFile', 'excludeEnv', 'databaseVariable', 'nodeVersion', 'entryFile', 'buildScript', 'ssh', 'cron']
   for (const [provider, fields] of [[config.cloudflare, cloudflareFields], [config.hostinger, hostingerFields]] as const) {
     if (!provider) continue
     requireValue(provider.targets && typeof provider.targets === 'object' && !Array.isArray(provider.targets), 'Provider targets must be an object')
@@ -116,6 +122,9 @@ export function validateConfig(value: unknown): Config {
         for (const [key, value] of Object.entries(settings)) {
           if (key === 'environments') continue
           if (key === 'prepare') { hookList(value); continue }
+          if (provider === config.cloudflare && key === 'kind') { requireValue(['worker', 'pages', 'r2', 'zone'].includes(value as string), 'Cloudflare target kind must be worker, pages, r2 or zone'); continue }
+          if (provider === config.cloudflare && validateR2Setting(key, value)) continue
+          if (provider === config.cloudflare && validateZoneSetting(key, value)) continue
           if (key === 'branch') { requireValue(typeof value === 'string' && /^[\w][\w./-]*$/u.test(value), 'Pages branch must be a branch name'); continue }
           if (key === 'wranglerEnv') { requireValue(value === false || (typeof value === 'string' && /^[a-zA-Z][\w-]*$/u.test(value)), 'wranglerEnv must be an environment name or false'); continue }
           if (key === 'commitDirty') { requireValue(typeof value === 'boolean', 'commitDirty must be a boolean'); continue }
@@ -133,18 +142,16 @@ export function validateConfig(value: unknown): Config {
           }
           if (['domains', 'excludeEnv', 'secretNames'].includes(key)) { requireValue(Array.isArray(value) && value.every(x => typeof x === 'string' && x.length), key + ' must be a string array'); continue }
           if (key === 'nodeVersion') { requireValue([22, 24].includes(value as number), 'Hostinger nodeVersion must be 22 or 24'); continue }
-          if (key === 'cron') {
-            keys(value, ['command', 'schedule'], 'Hostinger cron')
-            const cron = value as { command?: unknown; schedule?: unknown }
-            requireValue(typeof cron?.command === 'string' && cron.command.length > 0 && typeof cron.schedule === 'string' && cron.schedule.length > 0, 'Hostinger cron needs command and schedule')
-            continue
-          }
+          if (key === 'cron') { hostingerCrons(value); continue }
+          if (key === 'ssh') { validateHostingerSsh(value); continue }
+          if (key === 'buildScript' && provider === config.hostinger) { requireValue(value === false || (typeof value === 'string' && value.length > 0), 'Hostinger buildScript must be a script name or false'); continue }
           requireValue(typeof value === 'string' && value.length > 0 && !value.includes('\0'), key + ' must be a non-empty string')
         }
       }
     }
   }
   validateVendor(config.vendor)
+  validateBundles(config.bundles)
   if (config.electron?.artifactName !== undefined) {
     const name = config.electron.artifactName
     const template = (value: unknown) => requireValue(typeof value === 'string' && value.length > 0 && !/[\\/\0\r\n]/u.test(value), 'electron.artifactName must be a file name template without slashes')
@@ -218,6 +225,7 @@ export function validateConfig(value: unknown): Config {
     }
   }
   if (config.prisma) requireValue(typeof config.prisma.envFile === 'string' && config.prisma.envFile.length > 0, 'prisma.envFile must be a non-empty string')
+  if (config.prisma?.hostingerTarget !== undefined) requireValue(typeof config.prisma.hostingerTarget === 'string' && config.hostinger !== undefined && Object.hasOwn(config.hostinger.targets, config.prisma.hostingerTarget), 'prisma.hostingerTarget must name a configured hostinger target')
   if (config.prisma?.variable !== undefined) requireValue(typeof config.prisma.variable === 'string' && /^[A-Za-z_]\w*$/u.test(config.prisma.variable), 'prisma.variable must be an environment variable name')
   if (config.platformio?.coreDir !== undefined) requireValue(typeof config.platformio.coreDir === 'string' && config.platformio.coreDir.length > 0 && !config.platformio.coreDir.includes('\0'), 'platformio.coreDir must be a non-empty path')
   validateMedia(config); hookList(config.media?.hooks?.beforeRender); hookList(config.media?.hooks?.afterRender)

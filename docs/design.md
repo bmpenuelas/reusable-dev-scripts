@@ -31,7 +31,12 @@ The CLI separates workflows by project kind. A change for a Swift bundle should 
 | [src/store.ts](../src/store.ts) / [support/store](../support/store/) | Metadata checks, locked shared Fastlane lanes and Ruby invocation |
 | [src/desktop.ts](../src/desktop.ts) | Separate Electron and Swift operations |
 | [src/extensions.ts](../src/extensions.ts) / [src/cloudflare.ts](../src/cloudflare.ts) | Extension publication and explicit deployment targets |
+| [src/cloudflare-r2.ts](../src/cloudflare-r2.ts) | `cloudflare setup-r2`: idempotent R2 bucket, CORS and lifecycle reconciliation, bucket-scoped token and S3 credential file; injectable fetcher and Git check for tests |
+| [src/cloudflare-zone.ts](../src/cloudflare-zone.ts) | `cloudflare setup-zone` and `zone-status`: validation, a read-then-write plan of DNS records, ref-owned Cache, Redirect and header rules and zone settings; injectable fetcher for tests |
+| [src/bundle.ts](../src/bundle.ts) / [src/workspace.ts](../src/workspace.ts) | `bundle node`: self-contained npm application from a workspace package (file selection, vendoring and rewriting of workspace dependencies, manifest); workspace discovery, pnpm catalogs and the small YAML reader |
 | [src/cloudflare-releases.ts](../src/cloudflare-releases.ts) | Scoped deployment reads and transitions, and SELECT-only D1 migration inspection |
+| [src/seo.ts](../src/seo.ts) / [src/seo-rules.ts](../src/seo-rules.ts) | `seo check` and `checkSeo()`: the per-page and cross-page rules, the rule registry and configuration validation |
+| [src/seo-html.ts](../src/seo-html.ts) / [src/seo-site.ts](../src/seo-site.ts) / [src/seo-fetch.ts](../src/seo-fetch.ts) | The tolerant HTML tag scanner, robots.txt and sitemap parsers, and the bounded read-only GET client (manual redirects, size and time limits, no credentials) |
 | [src/dev.ts](../src/dev.ts) / [src/wait.ts](../src/wait.ts) | Concurrent prefixed dev processes and TCP/HTTP readiness waits (a local target can be started first) |
 | [src/prepare.ts](../src/prepare.ts) | Ordered, partly parallel preparation profiles with skip-when-unchanged fingerprints (also used by `expo prebuild --if-changed`) |
 | [src/stale.ts](../src/stale.ts) | Startup check for stale builds in source checkouts; warns and can rebuild before a live command |

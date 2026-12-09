@@ -4,6 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { credentials, environmentFile, payload, record, remoteJson, rows } from './remote.js'
 import { ask, confirm, notConfirmed } from './interaction.js'
 import { outputPath, requireValue, writeChanged } from './runtime.js'
+import { hostingerCrons } from './hostinger.js'
 import type { Context } from './context.js'
 
 interface ResetState {
@@ -88,8 +89,9 @@ export async function hostingReset(ctx: Context, fetcher: typeof fetch = fetch, 
     }
     throw new Error('Database inventory exceeded safety limit')
   }
+  const cronCommands = h.cron ? hostingerCrons(h.cron).map(job => job.command) : []
   const siteDirectory = posix.join('/', 'home', h.username, 'domains', h.domain) + '/'
-  const matchingCrons = async () => rows(await api(`${oldAccount}/cron-jobs`)).filter(row => typeof row.command === 'string' && (row.command === h.cron?.command || row.command.includes(siteDirectory)))
+  const matchingCrons = async () => rows(await api(`${oldAccount}/cron-jobs`)).filter(row => typeof row.command === 'string' && (cronCommands.some(command => row.command === command || (row.command as string).startsWith(`${command} # rds:`)) || row.command.includes(siteDirectory)))
   const poll = async (label: string, fn: () => Promise<boolean>) => {
     for (let i = 0; i < 80; i++) { if (await fn()) return; await sleep(15_000) }
     throw new Error(`${label} timed out; use --resume, do not start another reset`)

@@ -5,6 +5,7 @@ Start with `npm exec -- rds <module> <command> --help`. The [command registry](.
 | Symptom | Check / resolution |
 | --- | --- |
 | `rds` or its compiled entry point cannot be found | Install `reusable-dev-scripts` as a development dependency from npm. Build a local tooling checkout with `npm ci` before linking; see [local toolkit development](../README.md#local-toolkit-development). Use an npm alias or `npm exec -- rds ...` to expose the local bin. |
+| `seo check` reports `og-image-fetch`, `bot-status` or a timeout for a site that works in a browser | The server or CDN may answer unknown clients differently: set `userAgent` (and the real social-bot strings in `botUserAgents`), raise `timeout`, and read the status in the message. Client-rendered pages show `h1`, `title` and Open Graph findings because crawlers that skip JavaScript see the same HTML |
 | Edits in a linked toolkit have no effect | Keep `npm run build -- --watch` running in the toolkit; the CLI executes `dist/`, not TypeScript source. Tarball installations are snapshots and must be repacked/reinstalled. |
 | A JavaScript tool cannot be located | Install the relevant tool in the consuming project/workspace. `rds` resolves consumer dependencies, not a global copy or a download-on-demand replacement. |
 | Config/flag is rejected | Check spelling and use the installed command's `--help`. Unknown fields and flags are deliberately rejected. Keep `version: 1` in config. |
@@ -38,6 +39,18 @@ Start with `npm exec -- rds <module> <command> --help`. The [command registry](.
 | `cloudflare migrate-d1 needs --yes` | Nobody can answer Wrangler's confirmation. Pass `--yes` once you have decided that this database may be migrated; protected environments also need `--allow-production`. |
 | `could not confirm that the Worker exists` | Run `wrangler secret list` with the same `--config`/`--env` to see the cause (missing Worker, sign-in, account or network). Deploy the Worker first, or pass `--yes` to let Wrangler create it. |
 | `vsce would ask about …` | Add the `repository` field or license file, or replace the `*` activation event, or pass `--yes` to accept the warnings. |
+| `setup-r2` says the provisioning token may not create API tokens | The token in `cloudflare.credentialsFile` lacks Account API Tokens Write. Grant it and re-run, or follow the printed dashboard steps and fill `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` yourself; the bucket and its rules are already done. |
+| `setup-r2` says the credentials file must be Git-ignored and untracked | Add the file to `.gitignore` (and `git rm --cached` it if it was committed, then rotate the keys it held). |
+| `setup-r2` says the file holds only part of the R2 credentials | Complete `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` from the token, or remove all R2 lines (and the token in the dashboard) to have a new one created. |
+| `setup-zone` says "Zone not changed" and lists a record | An existing DNS record differs from the configuration or conflicts with it (a CNAME cannot share a name with another record). Fix it in the dashboard, or pass `--update-records` to let rds update a record of the same type and name. rds never deletes records. |
+| `zone-status` fails with "differs from the configuration" | The listed records, rules or settings differ; run `setup-zone` to apply them, or change the configuration. |
+| `setup-zone` keeps patching the same rule on every run | Cloudflare returns the rule with different parameters than rds sends (for example added defaults). Compare the rule in the dashboard with the configuration and write the returned form into the configuration. |
+| `setup-zone` reports an HTTP 403 | The token lacks an edit permission for what the target configures; see [token permissions](hosting.md#cloudflare-zone-rules). |
+| `bundle node` says "Missing" with a hint | A `require` path does not exist yet; run the build named in the hint. |
+| `bundle node` says a dependency "is not a package of this workspace" or "cannot resolve catalog" | The package is not matched by the workspace globs, or `pnpm-workspace.yaml` has no matching `catalog`/`catalogs` entry. |
+| `bundle node` says the output "contains source" or "must stay inside its project" | Choose an `output` inside the project that does not contain the package, its vendored dependencies or an include. |
+| `bundle node` says a path "is a symbolic link" | Copy the real path (`files`/`include`); bundles do not copy symlinks. |
+| `pnpm-workspace.yaml uses YAML that rds does not read` | Only maps, lists of scalars and quoted scalars are read: remove anchors, block scalars and flow maps, or describe the workspace with `package.json` `workspaces`. |
 | An unattended Cloudflare command fails to sign in | Do not rely on a browser login without a person: sign in beforehand or provide `CLOUDFLARE_API_TOKEN`. |
 | `A question cannot be asked without a terminal` | `--interactive` needs a terminal. Pass the confirmation flag instead. |
 | Production action is blocked | Confirm the destination/environment and operator approval, then use `--allow-production`. Retain configured verification hooks; do not delete a stronger gate just to make the command succeed. |

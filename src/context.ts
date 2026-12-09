@@ -24,6 +24,8 @@ export class Context {
   /** Browser access for the media commands; tests inject a fake, otherwise the project's own Playwright is used. */
   mediaHost?: MediaHost
   readonly plan: Invocation[] = []
+  /** Values of options that may repeat (`--url`, `--file`), in order. */
+  repeated: Record<string, string[]> = {}
   /** Set while this process holds the project lock, so nested rds commands inherit it. */
   lockToken?: string
   /** Set by SIGINT or SIGTERM while the lock is held: no further step starts. */

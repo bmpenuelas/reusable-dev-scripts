@@ -129,6 +129,11 @@ Keep an acceptance record of commands and artifact checks, without credentials o
 | Build a Worker without deploying, or export a D1 database | `rds cloudflare check-worker` / `backup-d1 --output <file>` |
 | Re-download vendored scripts or binaries by hand | `vendor.files` with `rds vendor update`, `install` and `check` (SHA-256 lock) |
 | Template, validate and generate environment files | `rds env template|validate|generate|check --env <name>` |
-| Migrate a staging or production database | `rds prisma migrate --env staging` |
+| Migrate a staging or production database | `rds prisma migrate --env staging` (`--via-ssh` runs it on a Hostinger host with `prisma.hostingerTarget`) |
+| Audit SEO and social-sharing metadata of a site or built HTML | `rds seo check --target <name>` (`seo` section; `--strict` to fail on warnings) |
+| Deploy one workspace package as a plain npm app | `rds bundle node --target <name>` / `rds hostinger deploy --bundle` (`bundles` section) |
+| Keep DNS, cache, redirect, header, WAF and rate-limit rules in code | `rds cloudflare setup-zone` / `zone-status` (Cloudflare target `kind: 'zone'`) |
+| Create an R2 bucket with CORS, lifecycle and a scoped S3 key | `rds cloudflare setup-r2` (Cloudflare target `kind: 'r2'`) |
+| Run several cron jobs on a Hostinger target | `hostinger.targets.<name>.cron` as a list of `{ name, schedule, command }` |
 
 See the [agent playbook](agents.md) for automated integration and the [safety model](safety.md) before side-effecting operations.

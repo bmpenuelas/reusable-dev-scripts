@@ -139,3 +139,32 @@ test('hosting config and CLI reject invalid fields before effects', async () => 
     assert.match(messages.join('\n'), /--yes/)
   }
 })
+
+test('Hostinger setup manages a list of named cron jobs: adds, updates, removes its own, never touches unmanaged ones', async () => {
+  const jobs = [{ name: 'runner', command: '/opt/node /srv/jobs.js', schedule: '* * * * *' }, { name: 'backup', command: '/opt/node /srv/backup.js', schedule: '0 3 * * *' }]
+  const mark = name => ` # rds:${name}@api.example.com`
+  const f = await fixture({ version: 1, hostinger: { credentialsFile: 'credentials.env', targets: { api: { ...target, databaseVariable: undefined, cron: jobs } } } }, { env: 'staging', yes: true })
+  await f.file('credentials.env', 'HOSTINGER_API_TOKEN=fake-host-token\n')
+  await f.file('backend.env', 'APP_ENV=staging\n')
+  let rowsNow = [
+    { uid: 'u1', command: `/opt/node /srv/jobs.js --old${mark('runner')}`, time: '* * * * *' },
+    { uid: 'u2', command: `/opt/node /srv/gone.js${mark('gone')}`, time: '1 1 * * *' },
+    { uid: 'u3', command: '/opt/node /srv/manual.js', time: '5 5 * * *' },
+    { uid: 'u4', command: `/opt/node /srv/other.js # rds:runner@other.example.com`, time: '5 5 * * *' },
+  ]
+  const calls = []
+  const fetcher = async (url, options) => {
+    if (options.method === 'GET') return response({ data: rowsNow })
+    calls.push(`${options.method} ${url.split('/cron-jobs')[1]} ${options.body ?? ''}`.trim())
+    if (options.method === 'POST') rowsNow = [...rowsNow, { uid: `n${calls.length}`, ...(() => { const body = JSON.parse(options.body); return { command: body.command, time: body.time } })() }]
+    else rowsNow = rowsNow.filter(row => !url.endsWith(`/${row.uid}`))
+    return response({ data: {} })
+  }
+  await hostinger(f.ctx, 'setup', fetcher)
+  assert.deepEqual(calls.map(call => call.split(' ').slice(0, 2).join(' ')), ['POST ', 'DELETE /u1', 'POST ', 'DELETE /u2'])
+  assert.ok(rowsNow.some(row => row.uid === 'u3') && rowsNow.some(row => row.uid === 'u4'))
+  assert.equal(rowsNow.filter(row => row.command.endsWith(mark('runner'))).length, 1)
+  const before = calls.length
+  await hostinger(f.ctx, 'setup', fetcher)
+  assert.equal(calls.length, before, 'a second run finds every job current')
+})
