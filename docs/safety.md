@@ -76,6 +76,7 @@ Dry-run logs intentionally omit argv, environment values and stdin. The internal
 ## Secrets and logging
 
 - Keep credentials outside committed configuration. Prefer CI/host secret stores and ignored local files; use placeholders in examples.
+- `env` file references (`@file:`, `@filename:`) read only the files the editable environment file names, inside the project (symlinks that leave it are refused) unless `env.allowExternalFiles` is set. Error messages name the value and the path, never contents. The resolved secrets exist in memory and in the files the project module generates, which must stay Git-ignored.
 - Cloudflare secret upload requires a filename and explicit name allowlist. It sends JSON on stdin instead of appending values to process arguments.
 - `setup-r2` never prints the created token or the derived S3 secret, and writes them only to the configured credentials file: inside the project, refused when Git tracks it or does not ignore it (skipped with a warning when Git is unavailable), written to a temporary file with mode 0600 and renamed into place only after the token exists, so a refused or failed token creation leaves no file. Keys already in the file are never replaced; rotation is manual.
 - rds's own step logs omit secret values and raw spawn errors. External tools, lifecycle scripts and hooks can emit their own output; review their behavior.

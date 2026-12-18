@@ -7,6 +7,7 @@ import { requireValue, writeChanged } from './runtime.js'
 import type { Context } from './context.js'
 import type { EnvModule } from './types.js'
 import { isObject, mergeDefaults, parseJson5 } from './json5.js'
+import { resolveFileReferences } from './env-files.js'
 
 type Json = Record<string, unknown>
 export { parseJson5, mergeDefaults }
@@ -62,9 +63,13 @@ export async function env(ctx: Context, action: string) {
     }
     return mergeDefaults(current, defaults()) as Json
   }
-  const validate = (value: Json) => {
-    const problems = [...new Set([...missing(value).map(path => `${path} is required`), ...(module.validate?.(name, value) ?? [])])]
+  // `@file:` and `@filename:` values (see env-files.ts) are replaced here, after template and merge, so the editable file keeps the references.
+  const resolveFiles = async (value: Json) => resolveFileReferences(ctx.root, name, value, config.allowExternalFiles ?? false)
+  // The project module sees resolved values. While a reference cannot be read its rules would only repeat that, so they wait.
+  const validate = ({ value, problems: unreadable }: { value: Json; problems: string[] }) => {
+    const problems = [...new Set([...missing(value).map(path => `${path} is required`), ...unreadable, ...(unreadable.length ? [] : module.validate?.(name, value) ?? [])])]
     requireValue(!problems.length, `Invalid ${name} configuration (${shown}):\n${problems.map(problem => `  - ${problem}`).join('\n')}`)
+    return value
   }
   const outputs = (value: Json) => (module.outputs?.(name, value) ?? []).map(output => {
     requireValue(typeof output?.path === 'string' && typeof output.content === 'string', 'env outputs must be { path, content } strings')
@@ -72,8 +77,8 @@ export async function env(ctx: Context, action: string) {
   })
 
   if (action === 'template') { await template(); return }
-  if (action === 'validate') { validate(await load(false)); ctx.log(`${name} configuration is valid.`); return }
-  const value = await load(action === 'generate'); validate(value)
+  if (action === 'validate') { validate(await resolveFiles(await load(false))); ctx.log(`${name} configuration is valid.`); return }
+  const value = validate(await resolveFiles(await load(action === 'generate')))
   if (action === 'generate') {
     for (const output of outputs(value)) {
       if (ctx.dryRun) ctx.log(`[plan] Write ${relative(ctx.root, output.path)}`)

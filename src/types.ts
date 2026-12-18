@@ -109,7 +109,7 @@ export interface Config {
   dev?: { root?: string; processes: DevProcess[]; /** A `prepare` profile that `dev start` and `dev tabs` run first (skip with --skip-prepare). */ prepare?: string };
   prepare?: { steps: Record<string, PrepareStep>; profiles: Record<string, (string | readonly string[])[]> };
   wait?: { targets: Record<string, WaitTarget> };
-  env?: { directory?: string; module: string; environments?: string[]; autoCreate?: string[]; hints?: { template?: string; generate?: string } };
+  env?: { directory?: string; module: string; environments?: string[]; autoCreate?: string[]; hints?: { template?: string; generate?: string }; /** Let `@file:` and `@filename:` values in the environment files point outside the project (absolute paths, `..`). Default false. */ allowExternalFiles?: boolean };
   prisma?: { root?: string; envFile: string; variable?: string; /** Name of a `hostinger.targets` entry whose database this envFile points at: makes `prisma migrate` default to `--via-ssh` over that target's `ssh`. */ hostingerTarget?: string };
   /** `rds bunny update --env <name>`: per environment, four argv steps. `inspect` prints one JSON line {"state":"live"|"parked"|"missing","settings":boolean,"rules":boolean}; `publish` runs only for a live route without rule drift; `connect` runs only when `settings` is true; `verify` runs last. `{env}` becomes the environment. */
   bunny?: { update?: Record<string, BunnyUpdateSteps> };

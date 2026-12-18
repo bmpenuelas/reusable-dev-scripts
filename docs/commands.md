@@ -423,7 +423,7 @@ The computer's firewall must still allow the port; rds cannot change that. A `wa
 
 `rds env template|validate|generate|check --env <name>` (`--env` may be omitted when `defaultEnvironment` is configured)
 
-`env: { module, directory?, environments?, autoCreate?, hints? }`. Each environment has an editable, uncommitted file at `<directory>/<name>.json5` (default `.gitignored/environments`; comments and trailing commas are allowed) and one or more generated files. `--env` is mandatory and must be one of `environments` (default `development`, `staging`, `production`).
+`env: { module, directory?, environments?, autoCreate?, hints?, allowExternalFiles? }`. Each environment has an editable, uncommitted file at `<directory>/<name>.json5` (default `.gitignored/environments`; comments and trailing commas are allowed) and one or more generated files. `--env` is mandatory and must be one of `environments` (default `development`, `staging`, `production`).
 
 The project owns policy in the module named by `module`, an ES module relative to the config root:
 
@@ -442,6 +442,16 @@ export const outputs = (env, config) => [{ path: `.env.${env}`, content: `API_UR
 - `validate` fails for every remaining `null` and for each problem returned by `validate`.
 - `generate` validates, then writes the files returned by `outputs`. Only environments listed in `autoCreate` (default `development`) create a missing editable file; others stop with the command from `hints.template`.
 - `check` validates and fails if a generated file is missing or differs, naming the command from `hints.generate`. It never writes, so it is suitable for `production.verify`.
+
+File references keep downloaded secret files out of the editable file. A string value in `<name>.json5` that starts with one of these markers is replaced before `validate` and `outputs` run (the project module sees the result, the editable file keeps the reference, and `template` never resolves them):
+
+| Value | Becomes |
+| --- | --- |
+| `@file:<path>` | The file's text, line endings normalized to LF and trailing whitespace removed (a PEM or `.p8` key). |
+| `@file:<path>#<field.path>` | One field of a JSON or JSON5 file, for example `#private_key` or `#client_email` of a service-account file. The field must be a string, number or boolean. |
+| `@filename:<path>` | The file's name without its extension, for example `AuthKey_ABC123DEFG` for the key id. The module extracts the id. |
+
+The last segment of `<path>` may contain `*` and must then match exactly one file, so `.gitignored/apple/AuthKey_*.p8` keeps working when the key id changes. `{env}` expands to the environment. Paths are relative to the config root and must stay inside the project, also through symlinks; `env.allowExternalFiles: true` also allows absolute paths and `..`. An unreadable reference fails `validate`, `generate` and `check` with the value's dotted path and the file path (never contents), and the module's own rules are skipped until it is fixed. Keep the files Git-ignored, and remember that generated outputs then contain the secret values.
 
 `hints` customizes the commands shown in messages, for example `{ generate: 'pnpm {env}:generate' }`. `parseJson5`, `mergeDefaults` and `randomSecret` are exported for modules and scripts that read the same files. Generated files contain secrets: keep them and the editable files ignored by Git. Dry-run plans writes without performing them.
 

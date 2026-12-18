@@ -21,6 +21,10 @@ Start with `npm exec -- rds <module> <command> --help`. The [command registry](.
 | `expo run` says Expo can attach to Metro only on port 8081 | This app's Metro runs on another port (`expo.start.port` or `--port`). Start it on 8081, or stop it and let `expo run` start its own. |
 | A debug app opens to a red "Unable to load script" screen | A debug build loads JavaScript from Metro and none answers: `rds expo start` (`rds expo status` checks), or install a release build. `expo install` warns about this. |
 | `prepare` or `expo prebuild --if-changed` reports that a path escapes the project through a symlink | Use fingerprint inputs inside the config root; an explicit input or wildcard match must not resolve to an external path. |
+| `<value>: <path> cannot be read (ENOENT)` or `matches no file` / `matches N files; keep exactly one` (from `env validate|generate|check`) | An `@file:` or `@filename:` value points at a missing file, or its `*` matches none or several files. Put the downloaded file at the path (relative to the config root, `{env}` expanded) and keep one match. |
+| `<value>: <path> must stay inside the project` / `is absolute` | Move the file inside the project, or set `env.allowExternalFiles: true`. |
+| `<value>: <path> has no field <name>` / `field <name> is not a string, number or boolean` | The `#field.path` after the file does not lead to a scalar in that JSON file. |
+| `env.allowExternalFiles must be true or false` | Use a boolean. |
 | `expo.prebuildInputs must be an array of non-empty paths` | Supply a list of input files, directories or wildcard paths relative to the config root, not a single string. |
 | `android inspect` cannot run `aapt2` | Install Android SDK build-tools and set `ANDROID_HOME`/`ANDROID_SDK_ROOT` or `android.sdkRoot`, or put `aapt2` on PATH. |
 | A script stops at a tool's question | Add `--non-interactive` or set `RDS_NON_INTERACTIVE=1`; see [non-interactive runs](commands.md#non-interactive-and-interactive-runs). |

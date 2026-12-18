@@ -42,7 +42,7 @@ The CLI separates workflows by project kind. A change for a Swift bundle should 
 | [src/stale.ts](../src/stale.ts) | Startup check for stale builds in source checkouts; warns and can rebuild before a live command |
 | [src/network.ts](../src/network.ts) | LAN address detection behind `net address`, `{lan-address}` and `--host auto` |
 | [src/bunny-update.ts](../src/bunny-update.ts) | Ordered routine update of a Bunny route from the project's steps: read, refuse, publish, conditional connect, verify |
-| [src/env.ts](../src/env.ts) / [src/prisma.ts](../src/prisma.ts) | Per-environment file lifecycle around a project module, and Prisma migrations from a generated file |
+| [src/env.ts](../src/env.ts) / [src/env-files.ts](../src/env-files.ts) / [src/prisma.ts](../src/prisma.ts) | Per-environment file lifecycle around a project module, the `@file:` references it resolves, and Prisma migrations from a generated file |
 | `test/` (repository checkout) | Synthetic consumer fixtures and regression tests |
 | `scripts/smoke-package.mjs` (repository checkout) | Packed distribution/API/CLI consumer checks |
 

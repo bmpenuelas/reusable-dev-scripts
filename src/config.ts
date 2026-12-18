@@ -39,7 +39,7 @@ export function validateConfig(value: unknown): Config {
     electron: ['root', 'artifactName', 'url', 'start', 'assets', 'output', 'builderConfig', 'notaryProfile', 'prepare'],
     swift: ['root', 'executable', 'plist', 'resources', 'entitlements', 'output', 'identity', 'icon', 'iconOutput'],
     vscode: ['root', 'prepare', 'noDependencies', 'output'], cloudflare: ['targets', 'credentialsFile'], hostinger: ['targets', 'credentialsFile'], browser: ['root', 'directory', 'output', 'prepare'],
-    dev: ['root', 'processes', 'prepare'], prepare: ['steps', 'profiles'], wait: ['targets'], env: ['directory', 'module', 'environments', 'autoCreate', 'hints'], prisma: ['root', 'envFile', 'variable', 'hostingerTarget'], bunny: ['update'], platformio: ['root', 'coreDir'], buildSettings: ['android', 'ios'], vendor: ['root', 'lockFile', 'maxBytes', 'maxExtractedBytes', 'files']
+    dev: ['root', 'processes', 'prepare'], prepare: ['steps', 'profiles'], wait: ['targets'], env: ['directory', 'module', 'environments', 'autoCreate', 'hints', 'allowExternalFiles'], prisma: ['root', 'envFile', 'variable', 'hostingerTarget'], bunny: ['update'], platformio: ['root', 'coreDir'], buildSettings: ['android', 'ios'], vendor: ['root', 'lockFile', 'maxBytes', 'maxExtractedBytes', 'files']
   }
   if (data.defaultEnvironment !== undefined) requireValue(typeof data.defaultEnvironment === 'string' && /^[a-zA-Z][\w-]*$/u.test(data.defaultEnvironment), 'defaultEnvironment must be an environment name')
   const keys = (entry: unknown, allowed: string[], label: string) => {
@@ -215,6 +215,7 @@ export function validateConfig(value: unknown): Config {
   if (config.env) {
     requireValue(typeof config.env.module === 'string' && config.env.module.length > 0, 'env.module must be a non-empty string')
     for (const field of ['environments', 'autoCreate'] as const) if (config.env[field] !== undefined) requireValue(Array.isArray(config.env[field]) && config.env[field].every(x => typeof x === 'string' && /^[a-zA-Z][\w-]*$/u.test(x)), `env.${field} must be an array of environment names`)
+    if (config.env.allowExternalFiles !== undefined) requireValue(typeof config.env.allowExternalFiles === 'boolean', 'env.allowExternalFiles must be true or false')
   }
   if (config.bunny?.update !== undefined) {
     requireValue(config.bunny.update && typeof config.bunny.update === 'object' && !Array.isArray(config.bunny.update), 'bunny.update must map environment names to steps')
