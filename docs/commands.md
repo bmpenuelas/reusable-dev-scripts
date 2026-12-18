@@ -453,7 +453,7 @@ File references keep downloaded secret files out of the editable file. A string 
 
 The last segment of `<path>` may contain `*` and must then match exactly one file, so `.gitignored/apple/AuthKey_*.p8` keeps working when the key id changes. `{env}` expands to the environment. Paths are relative to the config root and must stay inside the project, also through symlinks; `env.allowExternalFiles: true` also allows absolute paths and `..`. An unreadable reference fails `validate`, `generate` and `check` with the value's dotted path and the file path (never contents), and the module's own rules are skipped until it is fixed. Keep the files Git-ignored, and remember that generated outputs then contain the secret values.
 
-`hints` customizes the commands shown in messages, for example `{ generate: 'pnpm {env}:generate' }`. `parseJson5`, `mergeDefaults` and `randomSecret` are exported for modules and scripts that read the same files. Generated files contain secrets: keep them and the editable files ignored by Git. Dry-run plans writes without performing them.
+`hints` customizes the commands shown in messages, for example `{ generate: 'pnpm {env}:generate' }`. `parseJson5`, `mergeDefaults`, `randomSecret` and `resolveFileReferences(root, environment, config)` (returns `{ value, problems }`) are exported for modules and scripts that read the same files; read-modify-write scripts must keep using the unresolved file so references are not replaced by secrets. Generated files contain secrets: keep them and the editable files ignored by Git. Dry-run plans writes without performing them.
 
 ### Prisma migrations
 

@@ -2,6 +2,10 @@
 
 Behavior that consumers can notice. Pin an exact version and read the relevant entry before upgrading.
 
+## 0.17.1
+
+- `resolveFileReferences(root, environment, config, allowExternal?)` is exported (synchronous): the same `@file:` / `@filename:` resolution that `env` uses, returning `{ value, problems }`, for project scripts that read the editable environment files themselves (for example to recompute a generated file and compare it). No change to the commands.
+
 ## 0.17.0
 
 - Added file references in the editable environment files (`env` section). A string value `@file:<path>` is replaced by the file's text (line endings normalized to LF, trailing whitespace removed), `@file:<path>#<field.path>` by a string, number or boolean field of a JSON or JSON5 file, and `@filename:<path>` by the file's name without its extension. The last path segment may contain `*` and must then match exactly one file (for example `AuthKey_*.p8` gives both the private key and, with `@filename:`, its key id). `{env}` expands in paths. The project's `env.module` receives the resolved values in `validate` and `outputs`, so a service-account JSON or an Apple `.p8` key can stay a downloaded file instead of being copied into `<env>.json5`. `template` keeps the references as written, `validate` and `generate` report an unreadable reference per value (`api.push.key: <path> cannot be read`) without printing contents and then skip the module's own rules, and `check` notices a changed file. **Behavior change:** a string value that starts with `@file:` or `@filename:` is no longer passed to the module as written. Paths must stay inside the project (also through symlinks) unless `env.allowExternalFiles` is `true`. Not tested: Windows path edge cases beyond the fixtures, case-insensitive wildcard matching on macOS.

@@ -64,7 +64,7 @@ export async function env(ctx: Context, action: string) {
     return mergeDefaults(current, defaults()) as Json
   }
   // `@file:` and `@filename:` values (see env-files.ts) are replaced here, after template and merge, so the editable file keeps the references.
-  const resolveFiles = async (value: Json) => resolveFileReferences(ctx.root, name, value, config.allowExternalFiles ?? false)
+  const resolveFiles = (value: Json) => resolveFileReferences(ctx.root, name, value, config.allowExternalFiles ?? false)
   // The project module sees resolved values. While a reference cannot be read its rules would only repeat that, so they wait.
   const validate = ({ value, problems: unreadable }: { value: Json; problems: string[] }) => {
     const problems = [...new Set([...missing(value).map(path => `${path} is required`), ...unreadable, ...(unreadable.length ? [] : module.validate?.(name, value) ?? [])])]
@@ -77,8 +77,8 @@ export async function env(ctx: Context, action: string) {
   })
 
   if (action === 'template') { await template(); return }
-  if (action === 'validate') { validate(await resolveFiles(await load(false))); ctx.log(`${name} configuration is valid.`); return }
-  const value = validate(await resolveFiles(await load(action === 'generate')))
+  if (action === 'validate') { validate(resolveFiles(await load(false))); ctx.log(`${name} configuration is valid.`); return }
+  const value = validate(resolveFiles(await load(action === 'generate')))
   if (action === 'generate') {
     for (const output of outputs(value)) {
       if (ctx.dryRun) ctx.log(`[plan] Write ${relative(ctx.root, output.path)}`)
