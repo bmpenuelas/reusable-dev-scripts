@@ -35,7 +35,7 @@ export function validateConfig(value: unknown): Config {
     expo: ['root', 'platforms', 'environment', 'environmentByPlatform', 'prepare', 'prepareByEnv', 'prebuildInputs', 'workflow', 'packageJson', 'start', 'export', 'build', 'eas', 'assets'],
     capacitor: ['root', 'packageJson', 'platforms', 'androidProject', 'iosProject', 'assets', 'locales', 'live', 'screenshots', 'prepare', 'prepareByEnv', 'build', 'buildByPlatform', 'environment', 'environmentByPlatform', 'afterBuild', 'afterSync', 'verify', 'androidModules', 'localeRegistration'],
     android: ['root', 'appId', 'appIdByEnv', 'module', 'apk', 'aab', 'mapping', 'javaHome', 'sdkRoot', 'signing'],
-    store: ['root', 'locales', 'appLocales', 'defaultLocale', 'defaultLocales', 'iosDevices', 'androidId', 'iosId', 'appleKey', 'playKey', 'allowExternalCredentials', 'iosProject', 'iosScheme', 'hooks', 'versionPackage', 'requireExternalCredentials', 'ipa'],
+    store: ['root', 'locales', 'appLocales', 'defaultLocale', 'defaultLocales', 'iosDevices', 'androidId', 'iosId', 'appleKey', 'playKey', 'allowExternalCredentials', 'iosProject', 'iosScheme', 'hooks', 'versionPackage', 'requireExternalCredentials', 'ipa', 'msstoreId', 'msstoreLocales', 'msstorePackage', 'msstoreRoute', 'msstorePwa', 'msstoreIdentity'],
     electron: ['root', 'artifactName', 'url', 'start', 'assets', 'output', 'builderConfig', 'notaryProfile', 'prepare'],
     swift: ['root', 'executable', 'plist', 'resources', 'entitlements', 'output', 'identity', 'icon', 'iconOutput'],
     vscode: ['root', 'prepare', 'noDependencies', 'output'], cloudflare: ['targets', 'credentialsFile'], hostinger: ['targets', 'credentialsFile'], browser: ['root', 'directory', 'output', 'prepare'],
@@ -76,6 +76,24 @@ export function validateConfig(value: unknown): Config {
   hookList(config.store?.hooks?.verifyArtifact)
   if (config.store?.requireExternalCredentials !== undefined) requireValue(typeof config.store.requireExternalCredentials === 'boolean', 'store.requireExternalCredentials must be a boolean')
   if (config.store?.ipa !== undefined) requireValue(typeof config.store.ipa === 'string' && /\.ipa$/u.test(config.store.ipa) && !config.store.ipa.includes('\0'), 'store.ipa must be a path ending in .ipa')
+  if (config.store?.msstoreId !== undefined) requireValue(typeof config.store.msstoreId === 'string' && /^[0-9A-Za-z]{12}$/u.test(config.store.msstoreId), 'store.msstoreId must be the 12-character Microsoft Store product ID of a packaged (MSIX) app')
+  if (config.store?.msstoreLocales !== undefined) requireValue(Array.isArray(config.store.msstoreLocales) && config.store.msstoreLocales.length > 0 && config.store.msstoreLocales.every(code => typeof code === 'string' && code.length > 0) && new Set(config.store.msstoreLocales).size === config.store.msstoreLocales.length, 'store.msstoreLocales must be a list of distinct app language codes from store.locales')
+  if (config.store?.msstorePackage !== undefined) requireValue(typeof config.store.msstorePackage === 'string' && /\.(?:msix|msixbundle|msixupload|appx)$/iu.test(config.store.msstorePackage) && !config.store.msstorePackage.includes('\0'), 'store.msstorePackage must be a path ending in .msix, .msixbundle, .msixupload or .appx (the msstore CLI accepts no other package)')
+  if (config.store?.msstoreRoute !== undefined) requireValue(['electron-appx', 'electron-msix', 'pwa'].includes(config.store.msstoreRoute), 'store.msstoreRoute must be electron-appx, electron-msix or pwa')
+  if (config.store?.msstorePwa !== undefined) {
+    keys(config.store.msstorePwa, ['url', 'publisherDisplayName', 'output'], 'store.msstorePwa')
+    const pwa = config.store.msstorePwa
+    let url: URL | undefined
+    try { url = new URL(pwa.url) } catch { url = undefined }
+    requireValue(url && url.protocol === 'https:' && !url.username && !url.password && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname), 'store.msstorePwa.url must be the public HTTPS URL of the deployed PWA (PWABuilder fetches it; it cannot reach localhost)')
+    for (const field of ['publisherDisplayName', 'output'] as const) if (pwa[field] !== undefined) requireValue(typeof pwa[field] === 'string' && pwa[field]!.length > 0 && !pwa[field]!.includes('\0'), `store.msstorePwa.${field} must be a non-empty string`)
+  }
+  if (config.store?.msstoreRoute === 'pwa') requireValue(config.store.msstorePwa, 'store.msstoreRoute pwa needs store.msstorePwa.url')
+  if (config.store?.msstoreIdentity !== undefined) {
+    keys(config.store.msstoreIdentity, ['name', 'publisher'], 'store.msstoreIdentity')
+    requireValue(typeof config.store.msstoreIdentity.name === 'string' && /^[A-Za-z0-9][A-Za-z0-9.-]{2,49}$/u.test(config.store.msstoreIdentity.name), 'store.msstoreIdentity.name must be the package identity name from Partner Center')
+    requireValue(typeof config.store.msstoreIdentity.publisher === 'string' && /^CN=\S.*$/u.test(config.store.msstoreIdentity.publisher), 'store.msstoreIdentity.publisher must be the publisher from Partner Center, starting with CN=')
+  }
   for (const [pattern, tools] of Object.entries(config.protectedEnv ?? {})) {
     requireValue(SECRET_PATTERN.test(pattern), 'protectedEnv keys are variable names or prefixes ending in *')
     requireValue(Array.isArray(tools) && tools.every(tool => (SECRET_TOOLS as readonly string[]).includes(tool)), `protectedEnv.${pattern} lists the tools that may receive it: ${SECRET_TOOLS.join(', ')}`)

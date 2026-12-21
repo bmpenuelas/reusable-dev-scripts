@@ -265,9 +265,9 @@ async function listingMock(asset) {
       el('div', { class: 'mock ios' }, el('div', { class: 'head' }, icon, el('div', {}, el('h3', {}, text.ios.name || 'App name'), el('p', {}, text.ios.subtitle || 'Subtitle')), el('div', { class: 'cta' }, 'GET')),
         el('div', { class: 'stats' }, el('span', {}, '4.8 ★'), el('span', {}, '4+'), el('span', {}, '#12')), await strip(asset.id, 368))))
   }
-  const hero = asset.id === 'windows.screenshots' ? await single('windows.superHero', 'big').catch(() => null) : null
+  const hero = asset.id === 'msstore.screenshots' ? await single('msstore.superHero', 'big').catch(() => null) : null
   const result = await images(asset.id, ui.locale), main = result.urls[0]
-  return el('div', {}, tag, el('div', { class: 'mock wide' }, hero, el('div', { class: 'head' }, await single('windows.tile').catch(() => null), el('div', {}, el('h3', {}, text.android.title || text.ios.name || 'App name'), el('p', {}, asset.label))),
+  return el('div', {}, tag, el('div', { class: 'mock wide' }, hero, el('div', { class: 'head' }, await single('msstore.tile').catch(() => null), el('div', {}, el('h3', {}, text.android.title || text.ios.name || 'App name'), el('p', {}, asset.label))),
     main ? el('img', { class: 'big', src: main, alt: '' }) : el('div', { class: 'ph big', style: 'height:360px' }, result.note ?? 'nothing yet'),
     result.urls.length > 1 ? el('div', { class: 'strip', style: '--h:90px' }, result.urls.slice(1).map((src) => el('img', { src, alt: '' }))) : null))
 }

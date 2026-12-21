@@ -21,6 +21,14 @@ export default defineConfig({
     playKey: '.secrets/play-service-account.json',
     appleKey: '.secrets/app-store-connect.json',
     iosProject: 'ios/App/App.xcodeproj', iosScheme: 'App',
+    // Microsoft Store (optional): turns on `rds store ... --platform msstore`. The listing lives in store/fastlane/metadata/msstore/<language>/.
+    // rds never signs in to Partner Center: configure Microsoft's `msstore` CLI yourself with `msstore reconfigure`.
+    // msstoreId: '9EXAMPLE0000',
+    // msstoreIdentity: { name: 'Example.App', publisher: 'CN=00000000-0000-0000-0000-000000000000' }, // from Partner Center → Product identity
+    // msstoreRoute: 'electron-appx', // how the package is made: electron-appx (default), electron-msix or pwa (PWABuilder, through `rds store package`)
+    // msstorePwa: { url: 'https://app.example.com/' }, // the pwa route: the deployed PWA
+    // msstorePackage: 'release/desktop/*.appx', // default by route
+    // msstoreLocales: ['en-US'], // app codes: list only the languages the Store listing is written in (default: all of `locales`)
     // Application policy around uploads. Hooks are argv arrays and run in the project root.
     // hooks: { beforeUpload: [['node', 'scripts/check-release-ready.mjs']], afterBuildUpload: [['node', 'scripts/commit-version-files.mjs', '{platform}']] },
   },

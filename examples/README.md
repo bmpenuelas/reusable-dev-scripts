@@ -7,7 +7,7 @@ Copy the relevant config into your application as `reusable-dev-scripts.config.m
 | [capacitor.config.mjs](capacitor.config.mjs) | Existing Vue/Capacitor application with native projects and icon artwork |
 | [expo.config.mjs](expo.config.mjs) | Existing Expo app with `app.config.*` reading the environment variable, optional `eas.json` profiles |
 | [workspace.config.mjs](workspace.config.mjs) | Frontend/backend/extension roots with explicit version ownership |
-| [store.config.mjs](store.config.mjs) | Existing mobile app and application-owned listing/credentials |
+| [store.config.mjs](store.config.mjs) | Existing mobile app and application-owned listing/credentials, with the optional Microsoft Store fields commented |
 | [media.config.mjs](media.config.mjs) | Existing app with store listings, a Playwright install and a capture module you write |
 | [vscode.config.mjs](vscode.config.mjs) | Existing compile alias and VS Code manifest |
 | [electron.config.mjs](electron.config.mjs) | Existing frontend build and Electron entry/builder config |

@@ -18,10 +18,10 @@ import type { Context } from './context.js'
 import type { Config, ReleaseSettings, ReleaseStage, ReleaseStep } from './types.js'
 
 export const RELEASE_STAGES: readonly ReleaseStage[] = ['preflight', 'bump', 'prepare', 'build', 'verify', 'publish', 'finalize']
-export const RELEASE_KINDS = ['android-internal', 'ios-testflight', 'vscode', 'custom'] as const
-const PLATFORM = { 'android-internal': 'android', 'ios-testflight': 'ios', vscode: 'vscode', custom: 'custom' } as const
+export const RELEASE_KINDS = ['android-internal', 'ios-testflight', 'msstore', 'vscode', 'custom'] as const
+const PLATFORM = { 'android-internal': 'android', 'ios-testflight': 'ios', msstore: 'msstore', vscode: 'vscode', custom: 'custom' } as const
 const FIELDS = ['kind', 'warning', 'acknowledge', 'environment', 'packageJson', 'bump', 'prepare', 'build', 'publish', 'before', 'after']
-const KIND_FIELDS: Record<string, string[]> = { 'android-internal': ['buildKind', 'clean', 'status'], 'ios-testflight': ['testflightOnly', 'groups'], vscode: ['registries'], custom: [] }
+const KIND_FIELDS: Record<string, string[]> = { 'android-internal': ['buildKind', 'clean', 'status'], 'ios-testflight': ['testflightOnly', 'groups'], vscode: ['registries'], msstore: ['submit', 'flight', 'rollout', 'arch', 'listing'], custom: [] }
 /** A custom publish `check` exits 0 when the destination has the release, 3 when it does not; anything else is unknown. */
 export const CHECK_NOT_ACCEPTED = 3
 
@@ -66,6 +66,14 @@ export function validateRelease(release: Config['release']): void {
       for (const field of ['warning', 'acknowledge', 'packageJson', 'buildKind', 'groups'] as const) if (settings[field] !== undefined) requireValue(typeof settings[field] === 'string' && settings[field]!.length > 0, `${label}.${field} must be a non-empty string`)
       for (const field of ['clean', 'testflightOnly'] as const) if (settings[field] !== undefined) requireValue(typeof settings[field] === 'boolean', `${label}.${field} must be a boolean`)
       if (settings.status !== undefined) requireValue(['completed', 'draft'].includes(settings.status), `${label}.status must be completed or draft`)
+      if (settings.submit !== undefined) requireValue(settings.submit === 'draft' || settings.submit === 'commit', `${label}.submit must be draft or commit`)
+      if (settings.flight !== undefined) requireValue(typeof settings.flight === 'string' && /^[\w-]+$/u.test(settings.flight), `${label}.flight must be a package flight ID from Partner Center`)
+      if (settings.rollout !== undefined) requireValue(Number.isInteger(settings.rollout) && settings.rollout >= 0 && settings.rollout <= 100, `${label}.rollout must be a whole percentage from 0 to 100`)
+      if (settings.arch !== undefined) requireValue(settings.arch === 'x64' || settings.arch === 'arm64', `${label}.arch must be x64 or arm64`)
+      if (settings.listing !== undefined) requireValue(typeof settings.listing === 'boolean', `${label}.listing must be a boolean`)
+      // The public listing is changed for everyone: that needs the target's own acknowledgement, like any other irreversible release.
+      if (settings.kind === 'msstore' && settings.submit === 'commit' && !settings.flight) requireValue(typeof settings.acknowledge === 'string' && settings.acknowledge.length > 0, `${label} submits to the public Microsoft Store listing: set acknowledge (or a flight)`)
+      if (settings.kind === 'msstore' && settings.flight) requireValue(settings.listing !== true, `${label}.listing cannot be used with a flight: a flight has no listing of its own`)
       if (settings.registries !== undefined) requireValue(Array.isArray(settings.registries) && settings.registries.length > 0 && settings.registries.every(x => x === 'marketplace' || x === 'openvsx') && new Set(settings.registries).size === settings.registries.length, `${label}.registries must list marketplace and/or openvsx once each`)
       if (settings.environment !== undefined) requireValue(settings.environment && typeof settings.environment === 'object' && Object.entries(settings.environment).every(([key, value]) => /^[A-Za-z_]\w*$/u.test(key) && typeof value === 'string'), `${label}.environment must map variable names to strings`)
     }
@@ -101,12 +109,14 @@ export async function release(ctx: Context, name: string) {
 
 async function runRelease(ctx: Context, name: string, settings: ReleaseSettings) {
   const kind = settings.kind, platform = PLATFORM[kind], store = platform === 'android' || platform === 'ios'
+  const msstoreSubmit = settings.submit ?? 'draft'
   const stateFile = ctx.path(`.rds/release/${name}-${ctx.environment}.json`)
   const source = ctx.path(settings.packageJson ?? (kind === 'vscode' ? join(ctx.config.vscode?.root ?? '.', 'package.json')
+    : kind === 'msstore' ? ctx.config.store?.versionPackage ?? (ctx.config.electron ? join(ctx.config.electron.root ?? '.', 'package.json') : 'package.json')
     : store ? ctx.config.capacitor ? ctx.config.capacitor.packageJson ?? join(ctx.config.capacitor.root ?? '.', 'package.json') : ctx.config.expo ? ctx.config.expo.packageJson ?? join(ctx.config.expo.root ?? '.', 'package.json') : ctx.config.store?.versionPackage ?? 'package.json'
     : 'package.json'))
   const currentVersion = async () => existsSync(source) ? String(JSON.parse(await readFile(source, 'utf8')).version ?? '') : ''
-  const destinations = kind === 'vscode' ? settings.registries ?? ['marketplace', 'openvsx'] : [kind === 'android-internal' ? 'google-play-internal' : kind === 'ios-testflight' ? 'testflight' : 'publish']
+  const destinations = kind === 'vscode' ? settings.registries ?? ['marketplace', 'openvsx'] : [kind === 'android-internal' ? 'google-play-internal' : kind === 'ios-testflight' ? 'testflight' : kind === 'msstore' ? settings.flight ? 'msstore-flight' : msstoreSubmit === 'commit' ? 'msstore' : 'msstore-draft' : 'publish']
 
   const previous: State | undefined = existsSync(stateFile) ? JSON.parse(await readFile(stateFile, 'utf8')) : undefined
   const unfinished = previous && !previous.complete ? previous : undefined
@@ -164,6 +174,7 @@ async function runRelease(ctx: Context, name: string, settings: ReleaseSettings)
   if (!everywhere) {
     await stage('preflight', async () => {
       // A resumed release keeps its version, which the store may already have.
+      if (kind === 'msstore' && !settings.publish && !resume) await rds('Check the Microsoft Store before changing anything', ['store', 'preflight', '--platform', 'msstore', ...(typeof bump === 'string' ? ['--bump', bump] : [])])
       if (store && !settings.publish && !resume) await rds('Check the store before changing anything', ['store', 'preflight', '--platform', platform, ...(typeof bump === 'string' ? ['--bump', bump] : []), ...signing], platform === 'android' ? ['gradle', 'fastlane'] : ['fastlane'])
     })
     if (bump) await stage('bump', async () => {
@@ -201,6 +212,17 @@ async function runRelease(ctx: Context, name: string, settings: ReleaseSettings)
           const env = { RDS_ARTIFACT_OUT: announced }
           if (kind === 'android-internal') await rds('Build the app bundle', ['android', 'build', '--configuration', 'release', '--format', 'aab', ...(settings.buildKind ? ['--kind', expand(settings.buildKind)] : []), ...(settings.clean ? ['--clean'] : []), ...signing], ['gradle'], env)
           else if (kind === 'ios-testflight') await rds('Archive the app', ['store', 'archive', '--platform', 'ios', ...(settings.testflightOnly ? ['--testflight-only'] : [])], ['fastlane'], env)
+          else if (kind === 'msstore') {
+            const route = ctx.config.store?.msstoreRoute ?? 'electron-appx'
+            if (route === 'pwa') {
+              requireValue(settings.arch === undefined, `release.targets.${name}.arch does not apply to the pwa route (PWABuilder builds the package)`)
+              await rds('Package the PWA for the Microsoft Store', ['store', 'package', '--platform', 'msstore'])
+            } else {
+              requireValue(ctx.config.electron, 'A msstore release without a build step builds with rds electron: configure electron, set store.msstoreRoute to pwa, or give the target a build step that produces the package')
+              await rds(`Build the ${route === 'electron-msix' ? 'MSIX' : 'AppX'} package`, ['electron', 'build', '--platform', 'windows', '--format', route === 'electron-msix' ? 'msix' : 'appx', '--arch', settings.arch ?? 'x64'])
+            }
+            await rds('Check and record the package', ['store', 'archive', '--platform', 'msstore'], [], env)
+          }
           else await rds('Package the extension', ['vscode', 'package'], [], env)
           if (ctx.dryRun) return
           requireValue(existsSync(announced), 'The build did not report an artifact')
@@ -246,6 +268,12 @@ async function runRelease(ctx: Context, name: string, settings: ReleaseSettings)
       try {
         if (settings.publish) await step('Publish', settings.publish)
         else if (kind === 'android-internal') await rds('Upload to the Play internal track', ['store', 'upload-build', '--platform', 'android', '--artifact', artifact ?? '<artifact>', '--status', ctx.string('status', settings.status ?? 'completed')], ['fastlane'])
+        else if (kind === 'msstore') {
+          // The order matters: uploading the package discards a pending draft, so the listing text goes in after it, and the submission last.
+          await rds(`Upload the package as a Microsoft Store ${settings.flight ? 'flight' : 'draft'}`, ['store', 'upload-build', '--platform', 'msstore', '--artifact', artifact ?? '<artifact>', ...(settings.flight ? ['--flight', settings.flight] : []), ...(settings.rollout !== undefined ? ['--rollout', String(settings.rollout)] : [])])
+          if (!settings.flight && settings.listing !== false) await rds('Upload the Microsoft Store listing text', ['store', 'upload-listing', '--platform', 'msstore'])
+          if (msstoreSubmit === 'commit') await rds(`Submit to the Microsoft Store${settings.flight ? ' flight' : ''}`, ['store', 'submit', '--platform', 'msstore', ...(settings.flight ? ['--flight', settings.flight] : ['--yes'])])
+        }
         else if (kind === 'ios-testflight') await rds('Upload to TestFlight', ['store', 'upload-build', '--platform', 'ios', '--artifact', artifact ?? '<artifact>', ...(settings.testflightOnly ? ['--testflight-only'] : []), ...(settings.groups ? ['--groups', settings.groups] : [])], ['fastlane'])
         else await rds(`Publish to ${destination}`, ['vscode', 'publish', '--registry', destination, '--artifact', artifact ?? '<artifact>'], [destination === 'marketplace' ? 'vsce' : 'ovsx'])
       } catch (error) {

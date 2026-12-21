@@ -78,7 +78,7 @@ try {
   assert.match(help, /^rds /)
   assert.match(help, /rds capacitor sync/)
   const expoCommands = ['start', 'export', 'prebuild', 'run', 'status', 'install', 'build', 'submit', 'update', 'versions', 'assets', 'check'].map(command => `expo ${command}`)
-  for (const command of ['capacitor check-locales', 'capacitor register-locales', 'android inspect', 'electron check-signing-identity', 'esp32 check-size', 'esp32 ports', 'app-links check', 'vendor check', 'vendor lock', 'capacitor run', 'cloudflare types', 'cloudflare seed-d1', 'cloudflare setup-r2', 'cloudflare setup-zone', 'cloudflare zone-status', 'bundle node', 'prepare', 'net address', 'release', 'artifact check', 'doctor', 'store archive', 'store preflight', ...expoCommands]) assert.ok(help.split(/\r?\n/u).includes(`  rds ${command}`), `Missing packed command: ${command}`)
+  for (const command of ['capacitor check-locales', 'capacitor register-locales', 'android inspect', 'electron check-signing-identity', 'esp32 check-size', 'esp32 ports', 'app-links check', 'vendor check', 'vendor lock', 'capacitor run', 'cloudflare types', 'cloudflare seed-d1', 'cloudflare setup-r2', 'cloudflare setup-zone', 'cloudflare zone-status', 'bundle node', 'prepare', 'net address', 'release', 'artifact check', 'doctor', 'store archive', 'store preflight', 'store submit', 'store rollout', 'store manual', 'store install-help', ...expoCommands]) assert.ok(help.split(/\r?\n/u).includes(`  rds ${command}`), `Missing packed command: ${command}`)
   const invalid = spawnSync(process.execPath, [entry, 'unknown'], { cwd: temporary, encoding: 'utf8', windowsHide: true })
   assert.equal(invalid.status, 1)
   assert.match(invalid.stderr, /^rds: Unknown command:/)

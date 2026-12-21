@@ -39,7 +39,7 @@ function fakeHost(options = {}) {
   }
 }
 const locales = [{ app: 'en', android: 'en-US', ios: 'en-US' }, { app: 'es', android: 'es-ES', ios: 'es-ES' }]
-const config = (extra = {}, store = { root: 'store', locales, iosDevices: { iphone: true, ipad: false, watch: false } }) => ({ version: 1, ...(store ? { store } : {}), media: { platforms: ['android', 'ios', 'windows'], ...extra } })
+const config = (extra = {}, store = { root: 'store', locales, iosDevices: { iphone: true, ipad: false, watch: false } }) => ({ version: 1, ...(store ? { store } : {}), media: { platforms: ['android', 'ios', 'msstore'], ...extra } })
 async function project(extra, flags = {}, host = fakeHost(), store) {
   const f = await fixture(config(extra, store), flags)
   f.ctx.mediaHost = host
@@ -51,16 +51,16 @@ test('the catalog follows each store\'s rules and the store configuration', () =
   const specs = Object.fromEntries(builtinMediaSpecs({ version: 1, store: { locales, iosDevices: { iphone: true, ipad: true, watch: false } } }).map(spec => [spec.id, spec]))
   assert.equal(specs['ios.ipad'].required, true); assert.equal(specs['ios.watch'].required, false)
   assert.deepEqual(specs['android.featureGraphic'].size, [1024, 500]); assert.equal(specs['android.featureGraphic'].alpha, 'forbid')
-  assert.deepEqual(specs['windows.screenshots'].sources, ['capture'])
+  assert.deepEqual(specs['msstore.screenshots'].sources, ['capture'])
   assert.equal(sizeProblem(specs['android.phone'], 1080, 1920), undefined)
   assert.match(sizeProblem(specs['android.phone'], 300, 600), /short side 320/)
   assert.match(sizeProblem(specs['android.phone'], 1000, 2400), /at most 2×/)
   assert.match(sizeProblem(specs['android.wear'], 400, 500), /square/)
   assert.equal(sizeProblem(specs['ios.iphone'], 1290, 2796), undefined)
   assert.match(sizeProblem(specs['ios.iphone'], 1000, 2000), /is not one of/)
-  assert.equal(sizeProblem(specs['windows.screenshots'], 1366, 768), undefined)
-  assert.match(sizeProblem(specs['windows.screenshots'], 1280, 720), /short side/)
-  assert.match(sizeProblem(specs['windows.screenshots'], 4000, 2000), /long side/)
+  assert.equal(sizeProblem(specs['msstore.screenshots'], 1366, 768), undefined)
+  assert.match(sizeProblem(specs['msstore.screenshots'], 1280, 720), /short side/)
+  assert.match(sizeProblem(specs['msstore.screenshots'], 4000, 2000), /long side/)
   assert.match(sizeProblem(specs['mac.screenshots'], 1920, 1200), /is not one of/)
 })
 
@@ -71,14 +71,14 @@ test('media configuration is validated when it is loaded', () => {
   bad({ designs: { 'android.nope': 'base/x.html' } }, /unknown asset/)
   bad({ designs: { 'android.phone': '../x.html' } }, /inside the media root/)
   bad({ sizes: { 'android.phone': [0, 10] } }, /\[width, height\]/)
-  bad({ sources: { 'windows.screenshots': 'design' } }, /cannot come from design/)
+  bad({ sources: { 'msstore.screenshots': 'design' } }, /cannot come from design/)
   bad({ custom: [{ id: 'android.phone', platform: 'android', width: 1, height: 1 }] }, /not a built-in id/)
   bad({ custom: [{ id: 'web.share', platform: 'web', width: 1200, height: 630, directory: '../x' }] }, /inside the export root/)
   bad({ background: 'white' }, /#rrggbb/)
   bad({ jobs: 20 }, /1 to 8/)
   bad({ capture: { module: 'c.mjs', baseUrl: 'https://example.com', scenes: [{ id: 'a', viewport: { width: 1, height: 1 } }] } }, /local address/)
-  bad({ capture: { module: 'c.mjs', baseUrl: 'http://localhost:1', scenes: [{ id: 'a', viewport: { width: 1, height: 1 } }], }, scenes: { 'windows.screenshots': ['b'] } }, /unknown scene/)
-  bad({ scenes: { 'windows.screenshots': ['a'] } }, /needs media.capture/)
+  bad({ capture: { module: 'c.mjs', baseUrl: 'http://localhost:1', scenes: [{ id: 'a', viewport: { width: 1, height: 1 } }], }, scenes: { 'msstore.screenshots': ['b'] } }, /unknown scene/)
+  bad({ scenes: { 'msstore.screenshots': ['a'] } }, /needs media.capture/)
   assert.doesNotThrow(() => validateConfig({ version: 1, media: { capture: { module: 'c.mjs', baseUrl: 'https://staging.example.com', allowRemote: true, scenes: [{ id: 'a', viewport: { width: 1, height: 1 } }] } } }))
 })
 
@@ -87,20 +87,20 @@ test('selection honours platforms, assets, exclusions, sizes and the Microsoft S
   assert.ok(!resolved.specs.some(spec => ['android.wear', 'android.tablet7'].includes(spec.id)) && resolved.specs.some(spec => spec.id === 'android.tablet10'))
   assert.deepEqual(resolved.sizeOf(resolved.specs.find(spec => spec.id === 'ios.iphone')), [1242, 2688])
   assert.throws(() => resolveMedia(config({ sizes: { 'ios.iphone': [100, 100] } })), /ios.iphone: .*not one of/)
-  assert.throws(() => resolveMedia(config({ platforms: ['windows'], designs: { 'windows.screenshots': 'base/win.html' } })), /cannot have a design: the store wants screenshots of the app itself/)
+  assert.throws(() => resolveMedia(config({ platforms: ['msstore'], designs: { 'msstore.screenshots': 'base/win.html' } })), /cannot have a design: the store wants screenshots of the app itself/)
   assert.throws(() => resolveMedia({ version: 1, media: {} }), /media.locales/)
-  assert.deepEqual(resolveMedia(config({ locales: ['en', 'fr'], defaultLocale: 'fr' }, undefined)).defaultLocale, { app: 'fr', android: 'fr', ios: 'fr' })
+  assert.deepEqual(resolveMedia(config({ locales: ['en', 'fr'], defaultLocale: 'fr' }, undefined)).defaultLocale, { app: 'fr', android: 'fr', ios: 'fr', msstore: 'fr-fr' })
 })
 
 test('scaffold writes blank, correctly sized designs and never overwrites without --force', async () => {
-  const f = await project({ assets: ['android.featureGraphic', 'android.phone', 'windows.screenshots'], capture: { module: 'scripts/capture.mjs', baseUrl: 'http://localhost:5173', scenes: [{ id: 'home', viewport: { width: 1920, height: 1080 } }] }, scenes: { 'windows.screenshots': ['home'] } })
+  const f = await project({ assets: ['android.featureGraphic', 'android.phone', 'msstore.screenshots'], capture: { module: 'scripts/capture.mjs', baseUrl: 'http://localhost:5173', scenes: [{ id: 'home', viewport: { width: 1920, height: 1080 } }] }, scenes: { 'msstore.screenshots': ['home'] } })
   await media(f.ctx, 'scaffold')
   const feature = await readFile(join(f.root, 'media/base/android.featureGraphic.html'), 'utf8')
   assert.match(feature, /--w: 1024px; --h: 500px/); assert.equal((feature.match(/data-slide/g) ?? []).length, 2)
   const phone = await readFile(join(f.root, 'media/base/android.phone.html'), 'utf8')
   assert.equal((phone.match(/<section class="slide" data-slide>/g) ?? []).length, 3)
   assert.ok(existsSync(join(f.root, 'media/shared/kit.css')) && existsSync(join(f.root, 'media/shared/kit.js')) && existsSync(join(f.root, 'media/copy/en.json')))
-  assert.ok(!existsSync(join(f.root, 'media/base/windows.screenshots.html')), 'capture-sourced assets get no design')
+  assert.ok(!existsSync(join(f.root, 'media/base/msstore.screenshots.html')), 'capture-sourced assets get no design')
   assert.match(await readFile(join(f.root, 'scripts/capture.mjs'), 'utf8'), /export async function scene/)
   await writeFile(join(f.root, 'media/base/android.phone.html'), 'mine')
   await media(f.ctx, 'scaffold')
@@ -185,19 +185,19 @@ test('image masters are resized, and the page is offline-capable and clock-fixed
 
 test('Microsoft Store screenshots are copied from captures untouched and refused when they are not app screens', async () => {
   const capture = { module: 'capture.mjs', baseUrl: 'http://localhost:5173', scenes: [{ id: 'home', viewport: { width: 1920, height: 1080 } }, { id: 'settings', viewport: { width: 1920, height: 1080 } }] }
-  const f = await project({ platforms: ['windows'], assets: ['windows.screenshots'], scenes: { 'windows.screenshots': ['home', 'settings'] }, capture, locales: ['en', 'es'], defaultLocale: 'en' }, {}, fakeHost(), null)
+  const f = await project({ platforms: ['msstore'], assets: ['msstore.screenshots'], scenes: { 'msstore.screenshots': ['home', 'settings'] }, capture, locales: ['en', 'es'], defaultLocale: 'en' }, {}, fakeHost(), null)
   const home = await png(1920, 1080, { alpha: true })
   await f.file('media/captures/en/home.png', home); await f.file('media/captures/en/settings.png', await png(1920, 1080)); await f.file('media/captures/es/home.png', await png(1920, 1080, { color: '#ff0000' }))
   await media(f.ctx, 'render')
-  assert.deepEqual(await names(f, 'media/out/artwork/windows/en'), ['screenshot-01.png', 'screenshot-02.png'])
-  assert.deepEqual(await readFile(join(f.root, 'media/out/artwork/windows/en/screenshot-01.png')), home, 'the capture is copied byte for byte')
-  const spanish = sharp(join(f.root, 'media/out/artwork/windows/es/screenshot-02.png')), pixel = await spanish.raw().toBuffer()
+  assert.deepEqual(await names(f, 'media/out/artwork/msstore/en-us'), ['screenshot-01.png', 'screenshot-02.png'])
+  assert.deepEqual(await readFile(join(f.root, 'media/out/artwork/msstore/en-us/screenshot-01.png')), home, 'the capture is copied byte for byte')
+  const spanish = sharp(join(f.root, 'media/out/artwork/msstore/es-es/screenshot-02.png')), pixel = await spanish.raw().toBuffer()
   assert.deepEqual([...pixel.subarray(0, 3)], [51, 102, 255], 'a language without that capture uses the default language\'s')
   await f.file('media/captures/en/settings.png', await png(1280, 720))
   await assert.rejects(media(f.ctx, 'render'), /image 2 has a size the store does not accept: 1280×720 must have its short side 768/)
-  const missing = await project({ platforms: ['windows'], assets: ['windows.screenshots'], scenes: { 'windows.screenshots': ['home'] }, capture, locales: ['en'] }, {}, fakeHost(), null)
+  const missing = await project({ platforms: ['msstore'], assets: ['msstore.screenshots'], scenes: { 'msstore.screenshots': ['home'] }, capture, locales: ['en'] }, {}, fakeHost(), null)
   await assert.rejects(media(missing.ctx, 'render'), /Capture home is missing for en: run rds media capture/)
-  const none = await project({ platforms: ['windows'], assets: ['windows.screenshots'], locales: ['en'] }, {}, fakeHost(), null)
+  const none = await project({ platforms: ['msstore'], assets: ['msstore.screenshots'], locales: ['en'] }, {}, fakeHost(), null)
   await assert.rejects(media(none.ctx, 'render'), /built from captures: list its scenes/)
 })
 
@@ -254,10 +254,10 @@ test('capture drives the project module per scene and language, reports failures
 })
 
 test('list and dry-run describe the work without touching anything', async () => {
-  const f = await project({ assets: ['android.phone', 'windows.screenshots'], scenes: {}, locales: ['en'] }, {}, fakeHost(), null)
+  const f = await project({ assets: ['android.phone', 'msstore.screenshots'], scenes: {}, locales: ['en'] }, {}, fakeHost(), null)
   await media(f.ctx, 'list')
   assert.ok(f.messages.some(line => /android.phone\s+1080×1920 \(any size the store accepts\)\s+2-8 image/.test(line)))
-  assert.ok(f.messages.some(line => /windows.screenshots.*from captures \(no scenes\)/.test(line)))
+  assert.ok(f.messages.some(line => /msstore.screenshots.*from captures \(no scenes\)/.test(line)))
   const dry = await project({ assets: ['android.phone'], locales: ['en', 'es'] }, { 'dry-run': true }, fakeHost(), null)
   await media(dry.ctx, 'render'); await media(dry.ctx, 'check'); await media(dry.ctx, 'view')
   assert.ok(dry.messages.some(line => line.startsWith('[plan] Render android.phone (es)')) && dry.messages.some(line => line.startsWith('[plan] Serve the media viewer')))
@@ -303,7 +303,7 @@ test('the static server serves only the allowed directories, read-only, to its o
 
 test('the viewer lists assets, renders them like the real pipeline and keeps its page under a strict policy', async () => {
   const host = fakeHost({ slides: { 'android.phone': 3 } })
-  const f = await project({ assets: ['android.icon', 'android.featureGraphic', 'android.phone', 'windows.screenshots'], locales: ['en'], viewer: { port: 0 } }, {}, host, null)
+  const f = await project({ assets: ['android.icon', 'android.featureGraphic', 'android.phone', 'msstore.screenshots'], locales: ['en'], viewer: { port: 0 } }, {}, host, null)
   await f.file('media/base/android.phone.html', 'x'); await f.file('media/base/android.featureGraphic.html', 'x')
   await f.file('media/out/fastlane/metadata/android/en/title.txt', 'Weather')
   const viewer = await startViewer(mediaEnvironment(f.ctx), 0), origin = viewer.server.origin
@@ -318,8 +318,8 @@ test('the viewer lists assets, renders them like the real pipeline and keeps its
     // Languages compares every language of one asset, one row each, rendering one language at a time.
     assert.match(page.body.toString(), /data-mode="languages"/); assert.match(script, /function languagesView\(/); assert.match(script, /for \(const \{ code, body, section \} of rows\)/)
     const state = JSON.parse((await get(`${origin}/_rds/api/state`)).body.toString())
-    assert.deepEqual(state.assets.map(asset => asset.id), ['android.icon', 'android.featureGraphic', 'android.phone', 'windows.screenshots'])
-    assert.equal(state.assets.find(asset => asset.id === 'android.phone').design, 'page'); assert.equal(state.assets.find(asset => asset.id === 'android.icon').design, 'missing'); assert.equal(state.assets.find(asset => asset.id === 'windows.screenshots').design, 'capture')
+    assert.deepEqual(state.assets.map(asset => asset.id), ['android.icon', 'android.featureGraphic', 'android.phone', 'msstore.screenshots'])
+    assert.equal(state.assets.find(asset => asset.id === 'android.phone').design, 'page'); assert.equal(state.assets.find(asset => asset.id === 'android.icon').design, 'missing'); assert.equal(state.assets.find(asset => asset.id === 'msstore.screenshots').design, 'capture')
     assert.equal(state.assets.find(asset => asset.id === 'android.phone').designUrl, '/media/base/android.phone.html')
     const rendered = JSON.parse((await get(`${origin}/_rds/api/render?asset=android.phone&locale=en`)).body.toString())
     assert.equal(rendered.images.length, 3); assert.equal(rendered.images[0].width, 1080)

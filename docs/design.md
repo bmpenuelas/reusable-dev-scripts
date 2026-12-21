@@ -29,6 +29,7 @@ The CLI separates workflows by project kind. A change for a Swift bundle should 
 | [src/serial-ports.ts](../src/serial-ports.ts) | `esp32 ports`: USB serial port listing, native/bridge classification and the choice of the firmware output port; read-only, injectable machine for tests |
 | [src/apk.ts](../src/apk.ts) / [src/signing.ts](../src/signing.ts) / [src/firmware-size.ts](../src/firmware-size.ts) | Read-only artifact, keychain identity and firmware budget checks; policy stays with the consumer |
 | [src/store.ts](../src/store.ts) / [support/store](../support/store/) | Metadata checks, locked shared Fastlane lanes and Ruby invocation |
+| [src/store-msstore.ts](../src/store-msstore.ts) | The Microsoft Store through the `msstore` CLI: listing text, package upload, submit, rollout and the manual-steps checklist; no Ruby, no credentials |
 | [src/desktop.ts](../src/desktop.ts) | Separate Electron and Swift operations |
 | [src/extensions.ts](../src/extensions.ts) / [src/cloudflare.ts](../src/cloudflare.ts) | Extension publication and explicit deployment targets |
 | [src/cloudflare-r2.ts](../src/cloudflare-r2.ts) | `cloudflare setup-r2`: idempotent R2 bucket, CORS and lifecycle reconciliation, bucket-scoped token and S3 credential file; injectable fetcher and Git check for tests |

@@ -116,6 +116,8 @@ release: {
 
 `{artifact}` inside a step is the absolute path of the built file. See [Releases](commands.md#releases) for stages, resume and unknown outcomes.
 
+A Microsoft Store target is `{ kind: 'msstore', submit?: 'draft' | 'commit', flight?: '<flight id>', rollout?: 0-100, arch?: 'x64' | 'arm64', listing?: boolean }`. `submit: 'draft'` (the default) leaves a pending submission for you to look at in Partner Center. `submit: 'commit'` submits it for certification: with `flight` to that package flight only, without it to everyone, which needs `acknowledge` on the target and `--acknowledge` on the command. `listing: false` skips the listing text upload (a flight never uploads it).
+
 ## Store account access
 
 A working key is only half of the setup: the account behind it must be allowed to touch the app. The labels below are the Play Console and App Store Connect names at the time of writing, not an official Google or Apple reference, so check the console if one differs.
@@ -134,6 +136,26 @@ A working key is only half of the setup: the account behind it must be allowed t
 `The caller does not have permission` from `store doctor` means the service account has no access to this app yet, for example a key shared with another app of the same developer account that was never invited to this one.
 
 **App Store Connect.** Use a team API key (Users and Access → Integrations → App Store Connect API) with the **App Manager** role, which covers `upload-listing` and TestFlight uploads. A narrower role is not guaranteed to work. The key is saved as Fastlane JSON (`key_id`, `issuer_id`, `key`, `in_house`), and one team key serves every app of that team.
+
+**Microsoft Store.** Set `store.msstoreId` (the 12-character product ID of the app reserved in Partner Center) to turn on `--platform msstore`; the rest is optional:
+
+```js
+store: {
+  root: 'store',
+  locales: ['en-US', 'it', { app: 'pt', android: 'pt-BR', ios: 'pt-BR', msstore: 'pt-br' }],
+  msstoreId: '9EXAMPLE0000',
+  msstoreRoute: 'electron-appx', // how the package is made: electron-appx (default), electron-msix or pwa
+  msstorePwa: { url: 'https://app.example.com/', publisherDisplayName: 'Example Ltd' }, // the pwa route: the deployed site (PWABuilder fetches it)
+  msstorePackage: 'release/desktop/*.appx', // .msix, .msixbundle, .msixupload or .appx; {env} and {version} expand; default by route
+  msstoreIdentity: { name: 'Example.App', publisher: 'CN=00000000-0000-0000-0000-000000000000' }, // Partner Center → Product identity
+},
+```
+
+`msstoreRoute` chooses how the package is made, and all three routes end in the same `store archive`, `upload-build`, `upload-listing` and `submit`. `electron-appx` (default) builds with electron-builder's `appx` target (`electron build --platform windows --format appx`) and uploads the `.appx` as it is, through msstore's Electron project route. `electron-msix` builds the same package, renames it to `.msix` and uploads that file; Partner Center accepts `.appx` itself, and whether it takes a renamed file is unverified. `pwa` has PWABuilder package the deployed site (`rds store package`, which runs `msstore init <url>`): it needs `msstorePwa.url` (public HTTPS; PWABuilder cannot reach localhost) and takes the package identity from the Partner Center app (nothing to copy into the build); `msstorePwa.publisherDisplayName` (else the one saved with `msstore settings setpdn`) and `msstorePwa.output` (default `release/msstore-pwa`, a folder rds owns and cleans) are optional. A package made another way, such as one you built with PWABuilder by hand, is named with `msstorePackage`.
+
+`msstoreLocales: ['en-US', 'fr']` (app codes from `locales`) limits the Store listing to those languages when the Store text exists in fewer languages than the apps; the others get no folder, check, upload or screenshot requirement, and the default Store language must be one of them. `defaultLocales.msstore` names the default Store language; otherwise it is the one whose App Store folder is the default. The package version is the `versionPackage` (or `electron.root`) `package.json` version as `major.minor.patch.0`.
+
+**Microsoft Store account access.** `rds` never signs in to Partner Center and never stores or passes a credential: set the account up once with the `msstore` CLI. Install it (`winget install "Microsoft Store Developer CLI"`, Homebrew or the release archive), link a Microsoft Entra tenant to your Partner Center account (a plain Microsoft account is not enough), register an application in that tenant with a client secret or a certificate, add it in Partner Center → Account settings → User management → Microsoft Entra applications with the **Manager** role, and run `msstore reconfigure --tenantId <tenant ID> --sellerId <seller ID> --clientId <application ID> --clientSecret <secret>` yourself in your own terminal (`--certificateThumbprint <thumbprint>` replaces the secret; a secret typed on a command line stays in your shell history, so prefer a certificate or clear the history; `msstore reconfigure --help` lists the other options). The CLI keeps those in the operating system's credential store, never in a project file. Then `rds store doctor --platform msstore` proves the app can be read. `msstore` can only update an app that already exists and was published once, with a free price; the app name, first submission, age rating, privacy policy URL, support contact, prices and screenshots are Partner Center work (`rds store manual --platform msstore` lists them and detects what it can).
 
 ## Minimal Vue application
 
@@ -454,7 +476,7 @@ Add `media` next to `store` to make every store image from designs you own, and 
 
 ```js
 media: {
-  platforms: ['android', 'ios', 'windows'],
+  platforms: ['android', 'ios', 'msstore'],
   exclude: ['android.wear'],
   sizes: { 'ios.iphone': [1284, 2778] },
   designs: { 'android.icon': 'base/icon.svg' },
@@ -463,7 +485,7 @@ media: {
     baseUrl: 'http://localhost:5173',
     scenes: [{ id: 'home', viewport: { width: 1920, height: 1080 } }],
   },
-  scenes: { 'windows.screenshots': ['home'] },
+  scenes: { 'msstore.screenshots': ['home'] },
   custom: [{ id: 'web.share', platform: 'web', width: 1200, height: 630, format: 'jpeg', localized: false, directory: 'artwork/web' }],
   clock: '2026-01-01T09:00:00Z',
   viewer: { port: 5177 },

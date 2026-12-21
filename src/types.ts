@@ -94,7 +94,7 @@ export interface Config {
   /** Extra build settings (`NAME=value`) per platform and build kind. iOS: Xcode build settings for `release` and `testflight-only` builds. Android: Gradle project properties (`-PNAME=value`) for `debug` and `release` builds and for custom kinds selected with `android build --kind`. `all` applies to every build of the platform. Signing, version and build-configuration settings are rejected. */
   buildSettings?: { android?: Record<string, string[]>; ios?: Partial<Record<'all' | 'release' | 'testflight-only', string[]>> };
   android?: { root?: string; appId?: string; /** Application ID per environment, for apps whose ID differs between environments; falls back to `appId`. */ appIdByEnv?: Record<string, string>; module?: string; apk?: string; aab?: string; mapping?: string; javaHome?: string; sdkRoot?: string; /** Upload signing inputs for release builds; see AndroidSigning. */ signing?: AndroidSigning };
-  store?: { root?: string; locales?: (string | { app: string; android: string; ios: string })[]; appLocales?: string[]; defaultLocale?: string; defaultLocales?: { android: string; ios: string }; iosDevices?: { iphone: boolean; ipad: boolean; watch: boolean }; androidId?: string; iosId?: string; appleKey?: string; playKey?: string; allowExternalCredentials?: boolean; iosProject?: string; iosScheme?: string; hooks?: { beforeUpload?: Command[]; /** Run with `{artifact}` once the build exists, before it is uploaded. */ verifyArtifact?: Command[]; afterBuildUpload?: Command[] }; versionPackage?: string; /** Store keys must be files outside the project. */ requireExternalCredentials?: boolean; /** Config-root-relative path of the archived .ipa (`{env}` expands). Default release/ios/App.ipa. */ ipa?: string };
+  store?: { root?: string; /** Languages: an app code, or the folder names of each store. `msstore` is the Microsoft Store listing language (lower case, such as `en-us`); without it the table in `storeLocales` supplies it. */ locales?: (string | { app: string; android: string; ios: string; msstore?: string })[]; appLocales?: string[]; defaultLocale?: string; defaultLocales?: { android: string; ios: string; msstore?: string }; iosDevices?: { iphone: boolean; ipad: boolean; watch: boolean }; androidId?: string; iosId?: string; appleKey?: string; playKey?: string; allowExternalCredentials?: boolean; iosProject?: string; iosScheme?: string; hooks?: { beforeUpload?: Command[]; /** Run with `{artifact}` once the build exists, before it is uploaded. */ verifyArtifact?: Command[]; afterBuildUpload?: Command[] }; versionPackage?: string; /** Store keys must be files outside the project. */ requireExternalCredentials?: boolean; /** Config-root-relative path of the archived .ipa (`{env}` expands). Default release/ios/App.ipa. */ ipa?: string; /** Microsoft Store product ID (the 12-character Store ID of the app reserved in Partner Center). Turns on `store --platform msstore`; `--platform all` then includes the Store. rds never signs in to Partner Center: the `msstore` CLI must already be configured. */ msstoreId?: string; /** The app codes (as in `locales`) that get a Microsoft Store listing; default all of `locales`. Use it when the Store text exists in fewer languages than the apps. */ msstoreLocales?: string[]; /** Config-root-relative path of the built package: .msix, .msixbundle or .msixupload (uploaded as that file) or .appx (uploaded through msstore's Electron project route, which takes every .appx of its folder). `{env}` and `{version}` expand; the last segment may contain one `*` that must match exactly one file. Default: by `msstoreRoute`, the electron output folder's *.appx or *.msix, or the package `rds store package` copies out of the PWA bundle. */ msstorePackage?: string; /** How the package is made (`rds store package` and a release target's build step). `electron-appx` (default): electron-builder's appx target, uploaded as the .appx it wrote through msstore's Electron project route (needs `electron`). `electron-msix`: the same package renamed to .msix and uploaded as a file (needs `electron`; whether Partner Center accepts a renamed package is unverified). `pwa`: `msstore init` has PWABuilder package the deployed web app with the identity of the Partner Center app (needs `msstorePwa`). */ msstoreRoute?: 'electron-appx' | 'electron-msix' | 'pwa'; /** The `pwa` route: the public HTTPS URL of the deployed PWA, the publisher display name msstore passes to PWABuilder (else the one saved with `msstore settings setpdn`) and the folder (default release/msstore-pwa) rds owns for the generated files. */ msstorePwa?: { url: string; publisherDisplayName?: string; output?: string }; /** The package identity Partner Center reserved for the app (Product identity page); `store archive` and `upload-build` check the built package's manifest against it. */ msstoreIdentity?: { name: string; publisher: string } };
   electron?: { root?: string; /** electron-builder artifact name template (`${version}`, `${ext}`, `${arch}`), or one per architecture. A map keyed by mac, windows and linux scopes it to those platforms. With a per-architecture map, `--arch all` builds each architecture in its own electron-builder run. */ artifactName?: ElectronArtifactName | { mac?: ElectronArtifactName; windows?: ElectronArtifactName; linux?: ElectronArtifactName }; url?: string; start?: Command; assets?: Images & { ico?: string; icns?: string; windowsCornerRadius?: number }; output?: string; builderConfig?: string; notaryProfile?: string; prepare?: Command[] };
   swift?: { root?: string; executable?: string; plist?: string; resources?: string; entitlements?: string; output?: string; identity?: string; icon?: string; iconOutput?: string };
   vscode?: { root?: string; prepare?: Command[]; noDependencies?: boolean; output?: string };
@@ -129,7 +129,7 @@ export type ReleaseStage = 'preflight' | 'bump' | 'prepare' | 'build' | 'verify'
 /** One project command in a release. `{env}`, `{platform}`, `{root}`, `{version}` and `{artifact}` expand. It receives a protected variable only if `secrets` names it. */
 export interface ReleaseStep { command: Command; root?: string; environment?: Record<string, string>; label?: string; secrets?: string[] }
 export interface ReleaseSettings {
-  kind: 'android-internal' | 'ios-testflight' | 'vscode' | 'custom'
+  kind: 'android-internal' | 'ios-testflight' | 'msstore' | 'vscode' | 'custom'
   /** Printed before anything happens. */
   warning?: string
   /** The release needs `--acknowledge <this>`. */
@@ -157,6 +157,19 @@ export interface ReleaseSettings {
   groups?: string
   /** vscode: default both. */
   registries?: ('marketplace' | 'openvsx')[]
+  /**
+   * msstore: what happens to the uploaded package. `draft` (default) stages it as the pending Store submission and stops; `commit` also submits it
+   * for certification: to everyone without `flight` (needs `acknowledge`), to the flight's groups with it.
+   */
+  submit?: 'draft' | 'commit'
+  /** msstore: a package flight (its ID from Partner Center) that receives the package instead of the public listing. */
+  flight?: string
+  /** msstore: start a gradual rollout at this percentage (0-100). */
+  rollout?: number
+  /** msstore: also upload the listing text to the draft (default true; not for a flight, which has no listing of its own). */
+  listing?: boolean
+  /** msstore: architecture of the package built with electron-builder (default x64). One package is uploaded per submission. */
+  arch?: 'x64' | 'arm64'
 }
 /** With `environments`, only those may be released and each entry overrides the target's settings. */
 export interface ReleaseTarget extends ReleaseSettings { environments?: Record<string, Partial<Omit<ReleaseSettings, 'kind'>>> }
@@ -167,7 +180,8 @@ export interface ReleaseTarget extends ReleaseSettings { environments?: Record<s
  * other properties file must be outside the project. The variables are protected: only Gradle receives them.
  */
 export interface AndroidSigning { variables: { storeFile: string; storePassword: string; keyAlias: string; keyPassword: string }; propertiesFile?: string; requireExternal?: boolean }
-export type MediaPlatform = 'android' | 'ios' | 'mac' | 'windows'
+/** `msstore` is the Microsoft Store (named `windows` up to 0.17). */
+export type MediaPlatform = 'android' | 'ios' | 'mac' | 'msstore'
 /** One captured app scene. The project's capture module decides how the page reaches it. */
 export interface MediaScene { id: string; viewport: { width: number; height: number }; deviceScaleFactor?: number; colorScheme?: 'light' | 'dark'; /** Keep the page background transparent in the PNG. */ transparent?: boolean }
 /** A store image rds has no built-in definition for (a site link preview, a promo banner, another store). */
@@ -182,8 +196,8 @@ export interface MediaConfig {
   platforms?: MediaPlatform[]
   /** Only these asset ids (default: every asset of the selected platforms, plus custom ones), and ids to leave out. */
   assets?: string[]; exclude?: string[]
-  /** Languages: app code, or { app, android, ios } store folder names. Default `store.locales`. */
-  locales?: (string | { app: string; android: string; ios: string })[]
+  /** Languages: app code, or { app, android, ios, msstore? } store folder names. Default `store.locales`. */
+  locales?: (string | { app: string; android: string; ios: string; msstore?: string })[]
   /** App code of the default language: the only one that must have every image, and the fallback for copy and captures. Default the first locale. */
   defaultLocale?: string
   /** Asset id -> design path below `root`: an `.html` page rendered by a browser, or a `.png`/`.svg`/`.jpg`/`.webp` master resized by sharp. Default `base/<id>.html`. */

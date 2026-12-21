@@ -12,7 +12,7 @@ The [bundled skill](skills/reusable-dev-scripts/SKILL.md) ships in the npm packa
 
 - 🧩 **Automations for each framework and platform.** Vue, Expo (React Native), Capacitor, Android, mobile stores, VS Code extensions, Electron, Swift, Cloudflare, and browser extensions have their own commands. Shared local-development mechanics (concurrent dev processes, service readiness, per-environment files, Prisma migrations) are one command family each.
 - 📱 **From web build to native artifact.** Synchronize native projects, manage versions, generate resources, capture screenshots, and build Android packages.
-- 📦 **Predictable release mechanics.** Validate store metadata, share Fastlane lanes, and publish the same VSIX to multiple registries.
+- 📦 **Predictable release mechanics.** Validate store metadata, share Fastlane lanes, drive the Microsoft Store through its `msstore` CLI with the same per-language listing files, and publish the same VSIX to multiple registries.
 - 🛡️ **Explicit side effects.** Preview with dry-run, authorize protected environments, and keep credentials and application policy in your project.
 - 🤝 **Readable by people and agents.** Typed configuration, focused examples, documented execution order, and a clear boundary between shared mechanics and application-specific behavior.
 
@@ -176,6 +176,7 @@ Each command below starts with `rds`. Configure only the modules you use.
 | Android | `android build` (with `--kind <name>` for project-defined build settings), `install`, `inspect`, `start-adb` |
 | Store media | `media list`, `scaffold`, `view`, `capture`, `render`, `check`, `sheet` |
 | Mobile stores | `store scaffold`, `check`, `changelog`, `export`, `upload-listing`, `preflight`, `archive`, `upload-build`, `pull`, `doctor`, `verify`, `run` |
+| Microsoft Store | `store ... --platform msstore` (the same commands, with no Ruby), plus `store package` (PWABuilder through `msstore init`), `store submit`, `rollout` and `manual` (the steps rds cannot do, with detection and marks) |
 | VS Code | `vscode package`, `publish` |
 | Electron | `electron dev`, `assets`, `clean`, `build`, `notarize`, `check-signing-identity` |
 | Native Swift | `swift icons`, `bundle` |
@@ -214,7 +215,7 @@ The application owns its tool versions. Install only what its selected module ne
 | Capacitor | `@capacitor/cli`, native projects, the applicable platform SDK |
 | Native asset generation | `@capacitor/assets` and source artwork |
 | Android | Gradle wrapper, compatible JDK, Android SDK; ADB for device operations |
-| Store tooling | Ruby >=3.3 and Bundler; credentials for remote actions; ffprobe for preview-video checks; macOS/Xcode for TestFlight builds |
+| Store tooling | Ruby >=3.3 and Bundler (not for a project that only has the Microsoft Store); Microsoft's `msstore` CLI, configured by you with `msstore reconfigure`, for the Microsoft Store; credentials for remote actions; ffprobe for preview-video checks; macOS/Xcode for TestFlight builds |
 | VS Code publishing | `@vscode/vsce`, `ovsx` for Open VSX, registry tokens |
 | Electron | `electron`, `electron-builder`, frontend tooling, platform signing prerequisites |
 | Swift bundles/icons | macOS, Swift/Xcode command-line tools, explicit plist and entitlements |

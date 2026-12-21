@@ -239,3 +239,21 @@ export const IOS_PREVIEW = {
 
 // Starter files for `scaffold`: fields every listing needs before submission.
 export const IOS_PLACEHOLDER_FILES = IOS_TEXT.map((field) => field.file)
+
+// Microsoft Store (Partner Center, packaged/MSIX apps), listing fields as the submission API names them.
+// Numeric limits are those the Partner Center documentation states; where it states none (keywords, title,
+// certification notes) none is enforced here, so a value the Store rejects is reported by the Store itself.
+// `soft` is a length after which only the first part is shown in some views: a warning, not an error.
+export const MSSTORE_TEXT = [
+  { file: 'title.txt', label: 'Title (a reserved app name)', max: Number.POSITIVE_INFINITY, required: false },
+  { file: 'description.txt', label: 'Description', max: 10000, required: true },
+  { file: 'short_description.txt', label: 'Short description', max: 1000, soft: 270, required: false, recommended: true },
+  { file: 'release_notes.txt', label: 'What’s new', max: 1500, required: false, recommended: true },
+  { file: 'features.txt', label: 'Features', max: Number.POSITIVE_INFINITY, required: false, kind: 'features' },
+  { file: 'keywords.txt', label: 'Search terms', max: Number.POSITIVE_INFINITY, required: false, kind: 'terms' },
+]
+export const MSSTORE_FEATURES = { max: 20, maxLength: 200 }
+// Not localized: <metadata/msstore>/<file>.
+export const MSSTORE_ROOT_TEXT = [{ file: 'notes_for_certification.txt', label: 'Notes for certification', max: Number.POSITIVE_INFINITY, required: false }]
+// Desktop screenshots: PNG, 1366×768 or larger (up to 3840×2160), at most 10, 50 MB each; they must show the app itself.
+export const MSSTORE_SCREENSHOT = { min: 1, max: 10, maxBytes: 50 * 2 ** 20, shortMin: 768, shortMax: 2160, longMin: 1366, longMax: 3840 }

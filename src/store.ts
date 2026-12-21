@@ -3,6 +3,8 @@ import { mkdir, readFile, readdir } from 'node:fs/promises'
 import { dirname, join, relative, delimiter, isAbsolute, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createStoreMetadata } from '../support/store/metadata.mjs'
+import { msstoreCommand, MSSTORE_ONLY_ACTIONS } from './store-msstore.js'
+import { msstoreLocale } from './store-locales.js'
 import { artifacts, androidMapping } from './android.js'
 import { nativeVersion, plannedVersion } from './versions.js'
 import { announceArtifact, forgetArtifact, recordArtifact, verifyArtifact } from './artifact.js'
@@ -42,13 +44,19 @@ const missingKey = (ctx: Context, platform: StorePlatform) => {
 export function storeSettings(ctx: Context) {
   const config = ctx.section('store'), root = ctx.moduleRoot('store')
   requireValue(config.locales?.length, 'Configure store.locales explicitly')
-  const locales = config.locales.map(locale => typeof locale === 'string' ? { app: locale, play: locale, apple: locale } : { app: locale.app, play: locale.android, apple: locale.ios })
+  const locales = config.locales.map(locale => typeof locale === 'string' ? { app: locale, play: locale, apple: locale, msstore: msstoreLocale({ ios: locale }) } : { app: locale.app, play: locale.android, apple: locale.ios, msstore: msstoreLocale(locale) })
   for (const locale of locales) for (const code of Object.values(locale)) requireValue(/^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/u.test(code), 'Invalid store locale')
-  const defaults = config.defaultLocales ?? { android: config.defaultLocale ?? locales[0]!.play, ios: config.defaultLocale ?? locales[0]!.apple }
-  requireValue(locales.some(x => x.play === defaults.android) && locales.some(x => x.apple === defaults.ios), 'Store defaults must be configured locales')
-  requireValue(new Set(locales.map(x => x.play)).size === locales.length && new Set(locales.map(x => x.apple)).size === locales.length, 'Duplicate store locale folder')
-  const metadata = createStoreMetadata({ root: ctx.root, locales, defaults, devices: config.iosDevices ?? { iphone: true, ipad: false, watch: false }, appLocales: config.appLocales, versionPackage: ctx.path(config.versionPackage ?? 'package.json'), log: ctx.log, safePath: (path: string) => outputPath(ctx.root, relative(ctx.root, path)) })
-  return { config, root, locales, metadata, paths: metadata.createPaths(root) }
+  const picked = config.defaultLocales ?? { android: config.defaultLocale ?? locales[0]!.play, ios: config.defaultLocale ?? locales[0]!.apple }
+  requireValue(locales.some(x => x.play === picked.android) && locales.some(x => x.apple === picked.ios), 'Store defaults must be configured locales')
+  requireValue(new Set(locales.map(x => x.play)).size === locales.length && new Set(locales.map(x => x.apple)).size === locales.length && new Set(locales.map(x => x.msstore)).size === locales.length, 'Duplicate store locale folder')
+  // The Microsoft Store default is the language whose App Store folder is the default, unless defaultLocales names one.
+  const defaults = { ...picked, msstore: config.defaultLocales?.msstore ?? locales.find(x => x.apple === picked.ios)!.msstore }
+  requireValue(locales.some(x => x.msstore === defaults.msstore), 'Store defaults must be configured locales')
+  // The Store listing can cover fewer languages than the apps (store.msstoreLocales, app codes).
+  const msstoreLocales = config.msstoreLocales ? config.msstoreLocales.map(code => { const found = locales.find(x => x.app === code); requireValue(found, `store.msstoreLocales names ${code}, which is not an app language of store.locales`); return found }) : locales
+  requireValue(msstoreLocales.some(x => x.msstore === defaults.msstore), 'The Microsoft Store default language must be in store.msstoreLocales')
+  const metadata = createStoreMetadata({ root: ctx.root, locales, msstoreLocales, defaults, msstore: Boolean(config.msstoreId), devices: config.iosDevices ?? { iphone: true, ipad: false, watch: false }, appLocales: config.appLocales, versionPackage: ctx.path(config.versionPackage ?? 'package.json'), log: ctx.log, safePath: (path: string) => outputPath(ctx.root, relative(ctx.root, path)) })
+  return { config, root, locales, msstoreLocales, metadata, paths: metadata.createPaths(root) }
 }
 /** The configured store key as an existing file; with `store.requireExternalCredentials`, one outside the project. */
 export async function storeKeyFile(ctx: Context, platform: StorePlatform): Promise<string> {
@@ -72,37 +80,46 @@ function rubyBinary(): string {
 export function ipaPath(ctx: Context): string {
   return ctx.path(ctx.string('artifact') || (ctx.config.store?.ipa ?? 'release/ios/App.ipa').replaceAll('{env}', ctx.environment))
 }
-const CHANGING = ['archive', 'upload-build', 'run']
+const CHANGING = ['archive', 'upload-build', 'run', 'submit', 'rollout', 'package']
 export async function store(ctx: Context, action: string, forwarded: string[]) {
-  return CHANGING.includes(action) ? withLock(ctx, `store ${action}`, () => storeCommand(ctx, action, forwarded)) : storeCommand(ctx, action, forwarded)
+  // `manual` only writes a local file when it marks steps; reading and detecting need no lock.
+  const changing = CHANGING.includes(action) || (action === 'manual' && Boolean(ctx.string('mark') || ctx.string('unmark')))
+  return changing ? withLock(ctx, `store ${action}`, () => storeCommand(ctx, action, forwarded)) : storeCommand(ctx, action, forwarded)
 }
-async function storeCommand(ctx: Context, action: string, forwarded: string[]) {
+async function storeCommand(ctx: Context, action: string, forwarded: string[], withMsstore = true) {
   const settings = storeSettings(ctx), { config, root, metadata, paths } = settings
-  const platform = ctx.choice('platform', ['android', 'ios', 'all'], action === 'check' || action === 'scaffold' || action === 'changelog' || action === 'verify' ? 'all' : 'android')
+  const platform = ctx.choice('platform', ['android', 'ios', 'msstore', 'all'], MSSTORE_ONLY_ACTIONS.includes(action) ? 'msstore' : action === 'check' || action === 'scaffold' || action === 'changelog' || action === 'verify' ? 'all' : 'android')
+  // The Microsoft Store has no Fastlane lane: msstore runs here, with no Ruby, and only reads or changes what this action names.
+  const msstore = () => msstoreCommand(ctx, action, settings)
+  if (MSSTORE_ONLY_ACTIONS.includes(action) || (platform === 'msstore' && !['check', 'scaffold', 'changelog', 'export'].includes(action))) {
+    requireValue(platform === 'msstore', `store ${action} works on the Microsoft Store only: use --platform msstore`)
+    return msstore()
+  }
   if (action === 'check') { if (!ctx.dryRun) await checkStore(ctx, platform); return }
   if (action === 'scaffold' || action === 'changelog') {
     if (!ctx.dryRun) {
-      if (action === 'scaffold') await metadata.scaffold({}, paths)
+      if (action === 'scaffold') await metadata.scaffold({ platform }, paths)
       else {
         const version = nativeVersion(JSON.parse(await readFile(ctx.path(config.versionPackage ?? 'package.json'), 'utf8')).version)
-        await metadata.changelog({ 'version-code': ctx.string('version-code', String(version.build)), text: ctx.flags.text, force: ctx.boolean('force') }, paths)
+        await metadata.changelog({ 'version-code': ctx.string('version-code', String(version.build)), text: ctx.flags.text, force: ctx.boolean('force'), platform }, paths)
       }
     }
     return
   }
   if (action === 'export') {
     requireValue(platform !== 'all', 'CSV export needs one --platform')
-    const columns = platform === 'android' ? ['title', 'short_description', 'full_description'] : ['name', 'subtitle', 'description', 'keywords', 'promotional_text']
+    const columns = platform === 'android' ? ['title', 'short_description', 'full_description'] : platform === 'msstore' ? ['title', 'short_description', 'description', 'features', 'keywords', 'release_notes'] : ['name', 'subtitle', 'description', 'keywords', 'promotional_text']
+    const required = platform === 'msstore' ? ['description'] : columns
     const extras = new Set<string>(), content: { code: string; fields: Record<string, string> }[] = []
     for (const locale of settings.locales) {
-      const code = platform === 'android' ? locale.play : locale.apple
+      const code = platform === 'android' ? locale.play : platform === 'msstore' ? locale.msstore : locale.apple
       if (!ctx.dryRun) {
         const directory = inside(root, `fastlane/metadata/${platform}/${code}`), fields: Record<string, string> = Object.create(null)
         for (const entry of await readdir(directory, { withFileTypes: true })) if (entry.isFile() && entry.name.endsWith('.txt')) {
           const key = entry.name.slice(0, -4); fields[key] = (await readFile(inside(directory, entry.name), 'utf8')).replace(/^\uFEFF/u, '').replace(/\r?\n$/u, '')
           if (!columns.includes(key)) extras.add(key)
         }
-        requireValue(columns.every(key => Object.hasOwn(fields, key)), 'Missing required CSV listing fields')
+        requireValue(required.every(key => Object.hasOwn(fields, key)), 'Missing required CSV listing fields')
         content.push({ code, fields })
       }
     }
@@ -151,6 +168,14 @@ async function storeCommand(ctx: Context, action: string, forwarded: string[]) {
     const only = ctx.choice('scope', ['text', 'media', 'all'], 'all')
     const configured = (name: StorePlatform) => Boolean((name === 'android' ? config.androidId : config.iosId) && storeKey(ctx, name))
     const platforms = platform === 'all' ? (['android', 'ios'] as const).filter(configured) : [platform]
+    // A project with a Microsoft Store listing has it verified too (read-only). msstore runs first; a failure of either fails the command.
+    if (platform === 'all' && withMsstore && config.msstoreId) {
+      let failure: unknown
+      try { await msstore() } catch (error) { failure = error }
+      if (platforms.length) await storeCommand(ctx, action, forwarded, false).catch(error => { failure ??= error })
+      if (failure) throw failure
+      return
+    }
     requireValue(platforms.length > 0, 'Configure store.androidId with a Google Play key, or store.iosId with an App Store Connect key (store.playKey / store.appleKey, their environment variables or default files)')
     if (platform === 'all') for (const name of ['android', 'ios'] as const) if (!platforms.includes(name)) ctx.log(`[rds] Skipping ${name}: not configured`)
     // Android release notes are compared for one version code: --version-code, else the one derived from the package version.

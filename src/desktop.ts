@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { cp, mkdir, readFile, readdir } from 'node:fs/promises'
+import { cp, mkdir, readFile, readdir, rename, stat } from 'node:fs/promises'
 import { join, basename, dirname, relative } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import sharp from 'sharp'
@@ -59,9 +59,10 @@ async function electronCommand(ctx: Context, action: string) {
   }
   const platform = ctx.choice('platform', ['mac', 'windows', 'linux'], process.platform === 'darwin' ? 'mac' : process.platform === 'win32' ? 'windows' : 'linux')
   const arch = ctx.choice('arch', ['arm64', 'x64', 'all'], process.arch === 'arm64' ? 'arm64' : 'x64')
-  const format = ctx.string('format'); requireValue(!format || ['dir', 'zip', 'dmg', 'nsis', 'appx', 'mas', 'AppImage', 'deb'].includes(format), 'Unsupported Electron artifact format')
+  const format = ctx.string('format'); requireValue(!format || ['dir', 'zip', 'dmg', 'nsis', 'appx', 'msix', 'mas', 'AppImage', 'deb'].includes(format), 'Unsupported Electron artifact format')
   await ctx.hooks(config.prepare, root)
   if (config.assets) await electronAssets(ctx)
+  const started = Date.now()
   const output = await ownedDirectory(ctx, relative(ctx.root, inside(root, config.output ?? 'release/desktop')), ctx.boolean('clean'))
   // A map keyed by platform scopes the names; otherwise they apply to every platform.
   const all = config.artifactName
@@ -70,13 +71,32 @@ async function electronCommand(ctx: Context, action: string) {
   // A name per architecture needs one electron-builder run each; otherwise --arch all is a single run for both.
   for (const each of arch === 'all' ? (perArch ? ['arm64', 'x64'] : ['all']) : [arch]) {
     const args = [platform === 'windows' ? '--win' : `--${platform}`]
-    if (format) args.push(format)
+    // electron-builder has no msix target: the appx target writes the same package format, which is renamed below.
+    if (format) args.push(format === 'msix' ? 'appx' : format)
     args.push(...(each === 'all' ? ['--arm64', '--x64'] : [`--${each}`]), '--publish', 'never', `--config.directories.output=${output}`)
     const name = typeof names === 'string' ? names : perArch ? names![each as 'arm64' | 'x64'] : undefined
     if (name) args.push(`--config.artifactName=${name}`)
     if (config.builderConfig) args.push('--config', inside(root, config.builderConfig))
     await ctx.run('electron-builder', args, { tool: 'electron-builder', cwd: root, ...(ctx.boolean('unsigned') ? { env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' } } : {}), label: perArch && each !== 'all' ? `Build Electron distribution (${each})` : 'Build Electron distribution' })
   }
+  if (format === 'msix') {
+    requireValue(platform === 'windows', '--format msix is for --platform windows')
+    if (!ctx.dryRun) await appxToMsix(ctx, output, started)
+  }
+}
+/** `--format msix`: the packages electron-builder's appx target wrote during this run become `.msix`, the extension `msstore publish` accepts. */
+async function appxToMsix(ctx: Context, output: string, since: number): Promise<void> {
+  const made: string[] = []
+  for (const entry of await readdir(output).catch(() => [] as string[])) {
+    if (!/\.appx$/iu.test(entry)) continue
+    const path = join(output, entry)
+    if ((await stat(path)).mtimeMs < since - 1000) continue
+    const target = path.replace(/\.appx$/iu, '.msix')
+    requireValue(!existsSync(target), `${relative(ctx.root, target)} already exists: build with --clean or remove it`)
+    await rename(path, target); made.push(relative(ctx.root, target))
+  }
+  requireValue(made.length, 'electron-builder wrote no .appx package: check that the electron-builder configuration has an appx target for Windows')
+  for (const path of made) ctx.log(`[rds] MSIX package: ${path}`)
 }
 /** A path inside the module root. Only the last segment may contain `*`, and it must then match exactly one entry (dry-run keeps the pattern). */
 async function artifactPath(ctx: Context, root: string, value: string, option: string): Promise<string> {

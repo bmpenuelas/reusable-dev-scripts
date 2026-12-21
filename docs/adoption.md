@@ -104,6 +104,7 @@ Keep an acceptance record of commands and artifact checks, without credentials o
 | Install an existing debug APK | `rds android install --device <serial>` |
 | Validate a completed listing | `rds store check --strict` |
 | Compare local listing files and Play release notes with the stores | `rds store verify` (read-only) |
+| Update a Microsoft Store (MSIX) listing and submit a package | `store.msstoreId` with `rds store upload-build|upload-listing|submit --platform msstore`, or a `release.targets` entry of `kind: 'msstore'`; `rds store manual --platform msstore` lists what only Partner Center can do. The package is made by `store.msstoreRoute` (`electron-appx`, `electron-msix` or `pwa`, where `rds store package` has PWABuilder package the deployed site with `store.msstorePwa.url`); a package you built by hand, such as with PWABuilder, is named with `store.msstorePackage`. The CLI is configured by the user with `msstore reconfigure`, never by rds. A project that used `windows` media platform or `windows.*` asset ids before 0.18 renames them to `msstore` and moves `artwork/windows` to `artwork/msstore/<Store language>` |
 | Commit version files after a build upload | `store.hooks.afterBuildUpload` running your own script |
 | Notarize a macOS ZIP and staple the app inside | `rds electron notarize --artifact "release/*-mac.zip" --staple "release/mac/*.app"` |
 | Run the frontend and Electron together | `rds electron dev` |

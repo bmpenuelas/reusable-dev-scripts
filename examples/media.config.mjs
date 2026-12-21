@@ -8,10 +8,10 @@ export default defineConfig({
   },
   media: {
     // Which stores' images to make. Google Play and App Store images go to the store tree for the store lanes to upload.
-    platforms: ['android', 'ios', 'windows'],
+    platforms: ['android', 'ios', 'msstore'],
     exclude: ['android.wear'],
     // Microsoft Store screenshots are screenshots of the app itself: list the captured scenes to copy, no design.
-    scenes: { 'windows.screenshots': ['home'] },
+    scenes: { 'msstore.screenshots': ['home'] },
     // Project code that drives the running app, one browser context per scene and language.
     capture: {
       module: 'scripts/media-capture.mjs',

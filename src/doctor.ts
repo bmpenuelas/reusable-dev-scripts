@@ -32,8 +32,11 @@ export async function doctor(ctx: Context) {
   }
   if (ios && process.platform === 'darwin') checks.push(['Xcode', () => output('xcodebuild', ['-version'])])
   if (config.store) {
-    checks.push(['Ruby', async () => { const version = await output(process.env.STORE_RUBY ?? 'ruby', ['-e', 'print RUBY_VERSION']); requireValue(/^(?:3\.(?:[3-9]|\d{2,})\.|[4-9]\.)/u.test(version ?? ''), 'Ruby 3.3 or newer is required; configure STORE_RUBY'); return version }])
+    // Ruby runs the Google Play and App Store lanes; a project that only has the Microsoft Store does not need it.
+    if (config.store.androidId || config.store.iosId || !config.store.msstoreId) checks.push(['Ruby', async () => { const version = await output(process.env.STORE_RUBY ?? 'ruby', ['-e', 'print RUBY_VERSION']); requireValue(/^(?:3\.(?:[3-9]|\d{2,})\.|[4-9]\.)/u.test(version ?? ''), 'Ruby 3.3 or newer is required; configure STORE_RUBY'); return version }])
     for (const [platform, id] of [['android', config.store.androidId], ['ios', config.store.iosId]] as const) if (id) checks.push([`${platform === 'android' ? 'Google Play' : 'App Store Connect'} key`, async () => { await storeKeyFile(ctx, platform) }])
+    // Only that the CLI runs: rds never signs in to Partner Center (rds store doctor --platform msstore reads the app).
+    if (config.store.msstoreId) checks.push(['msstore CLI', () => output(process.env.STORE_MSSTORE || 'msstore', ['--version'])])
   }
   if (config.cloudflare) local('wrangler', ctx.path(Object.values(config.cloudflare.targets)[0]?.root ?? '.'))
   if (config.vscode) { local('vsce', ctx.moduleRoot('vscode')); local('ovsx', ctx.moduleRoot('vscode')) }

@@ -1,9 +1,10 @@
-import { ANDROID_MEDIA, IOS_DISPLAY_TYPES, IOS_SCREENSHOT } from '../support/store/specs.mjs'
-import { requireValue } from './runtime.js'
+import { ANDROID_MEDIA, IOS_DISPLAY_TYPES, IOS_SCREENSHOT, MSSTORE_SCREENSHOT } from '../support/store/specs.mjs'
+import { Failure, requireValue } from './runtime.js'
+import { msstoreLocale } from './store-locales.js'
 import type { Config, MediaConfig, MediaCustomAsset, MediaPlatform } from './types.js'
 
 const MiB = 2 ** 20
-export const mediaPlatforms: readonly MediaPlatform[] = ['android', 'ios', 'mac', 'windows']
+export const mediaPlatforms: readonly MediaPlatform[] = ['android', 'ios', 'mac', 'msstore']
 export type MediaSource = 'design' | 'capture'
 /** Sides are compared orientation-free: `short` is the smaller side, `long` the larger. */
 export interface MediaRange { shortMin: number; shortMax?: number; longMin?: number; longMax: number; maxRatio?: number; square?: boolean }
@@ -19,8 +20,8 @@ export interface MediaSpec {
   localized: boolean
   /** Origins the store allows. The first is the default. `capture` means the app's own screenshots, with no artwork. */
   sources: MediaSource[]
-  /** Which language code names the folder: Google Play, App Store, or the app's own; `none` has no language folder. */
-  folder: 'android' | 'ios' | 'app' | 'none'
+  /** Which language code names the folder: Google Play, App Store, Microsoft Store, or the app's own; `none` has no language folder. */
+  folder: 'android' | 'ios' | 'msstore' | 'app' | 'none'
   /** Below the export root; `{locale}` becomes the language folder. */
   directory: string
   /** Single image: its name; set: the prefix before the two-digit number. */
@@ -28,7 +29,7 @@ export interface MediaSpec {
   upload: 'fastlane' | 'manual'
   guides: MediaGuide[]; note?: string; custom?: boolean
 }
-export interface MediaLocale { app: string; android: string; ios: string }
+export interface MediaLocale { app: string; android: string; ios: string; msstore: string }
 
 const both = (sizes: [number, number][]): [number, number][] => sizes.flatMap(([w, h]) => [[w, h], [h, w]] as [number, number][])
 const unique = (sizes: [number, number][]) => sizes.filter(([w, h], i) => sizes.findIndex(([a, b]) => a === w && b === h) === i)
@@ -56,11 +57,11 @@ export function builtinMediaSpecs(config: Config): MediaSpec[] {
     { id: 'ios.ipad', platform: 'ios', label: 'App Store iPad screenshots', size: [2064, 2752], sizes: iosSizes('ipad'), required: devices?.ipad === true, file: 'ipad-', ...iosSet },
     { id: 'ios.watch', platform: 'ios', label: 'App Store Apple Watch screenshots', size: [422, 514], sizes: iosSizes('watch'), required: devices?.watch === true, file: 'watch-', ...iosSet },
     { id: 'mac.screenshots', platform: 'mac', label: 'Mac App Store screenshots', size: [2880, 1800], sizes: [[1280, 800], [1440, 900], [2560, 1600], [2880, 1800]], format: 'png', alpha: 'forbid', maxBytes: IOS_SCREENSHOT.maxBytes, min: 1, max: 10, required: true, localized: true, sources: ['design', 'capture'], folder: 'ios', directory: 'artwork/mac/{locale}', file: 'mac-', upload: 'manual', guides: [], note: 'App Store Connect, Mac app, screenshots. Not uploaded by the store lanes.' },
-    { id: 'windows.screenshots', platform: 'windows', label: 'Microsoft Store screenshots', size: [1920, 1080], range: { shortMin: 768, longMin: 1366, shortMax: 2160, longMax: 3840 }, format: 'png', alpha: 'keep', maxBytes: 50 * MiB, min: 1, max: 10, required: true, localized: true, sources: ['capture'], folder: 'app', directory: 'artwork/windows/{locale}', file: 'screenshot-', upload: 'manual', guides: [{ label: 'Store text overlays may cover the bottom third', bottom: 1 / 3 }], note: 'Must be screenshots of the app itself: rds copies captures untouched and never adds artwork, frames or text.' },
-    { id: 'windows.tile', platform: 'windows', label: 'Microsoft Store app tile icon', size: [300, 300], format: 'png', alpha: 'keep', maxBytes: 50 * MiB, min: 1, max: 1, required: false, localized: false, sources: ['design'], folder: 'none', directory: 'artwork/windows', file: 'tile', upload: 'manual', guides: [] },
-    { id: 'windows.boxArt', platform: 'windows', label: 'Microsoft Store 1:1 box art', size: [1080, 1080], sizes: [[1080, 1080], [2160, 2160]], format: 'png', alpha: 'keep', maxBytes: 50 * MiB, min: 1, max: 1, required: false, localized: true, sources: ['design'], folder: 'app', directory: 'artwork/windows/{locale}', file: 'box-art', upload: 'manual', guides: [], note: 'Listed as required by the MSI/EXE page and as games-only by the MSIX page: check Partner Center.' },
-    { id: 'windows.poster', platform: 'windows', label: 'Microsoft Store 2:3 poster art', size: [720, 1080], sizes: [[720, 1080], [1440, 2160]], format: 'png', alpha: 'keep', maxBytes: 50 * MiB, min: 1, max: 1, required: false, localized: true, sources: ['design'], folder: 'app', directory: 'artwork/windows/{locale}', file: 'poster', upload: 'manual', guides: [] },
-    { id: 'windows.superHero', platform: 'windows', label: 'Microsoft Store 16:9 super hero art', size: [1920, 1080], sizes: [[1920, 1080], [3840, 2160]], format: 'png', alpha: 'keep', maxBytes: 50 * MiB, min: 1, max: 1, required: false, localized: false, sources: ['design'], folder: 'none', directory: 'artwork/windows', file: 'super-hero', upload: 'manual', guides: [{ label: 'Keep key content out of the bottom third', bottom: 1 / 3 }], note: 'No title or other text, and avoid showing the app UI.' }
+    { id: 'msstore.screenshots', platform: 'msstore', label: 'Microsoft Store screenshots', size: [1920, 1080], range: { shortMin: MSSTORE_SCREENSHOT.shortMin, longMin: MSSTORE_SCREENSHOT.longMin, shortMax: MSSTORE_SCREENSHOT.shortMax, longMax: MSSTORE_SCREENSHOT.longMax }, format: 'png', alpha: 'keep', maxBytes: MSSTORE_SCREENSHOT.maxBytes, min: MSSTORE_SCREENSHOT.min, max: MSSTORE_SCREENSHOT.max, required: true, localized: true, sources: ['capture'], folder: 'msstore', directory: 'artwork/msstore/{locale}', file: 'screenshot-', upload: 'manual', guides: [{ label: 'Store text overlays may cover the bottom third', bottom: 1 / 3 }], note: 'Must be screenshots of the app itself: rds copies captures untouched and never adds artwork, frames or text.' },
+    { id: 'msstore.tile', platform: 'msstore', label: 'Microsoft Store app tile icon', size: [300, 300], format: 'png', alpha: 'keep', maxBytes: 50 * MiB, min: 1, max: 1, required: false, localized: false, sources: ['design'], folder: 'none', directory: 'artwork/msstore', file: 'tile', upload: 'manual', guides: [] },
+    { id: 'msstore.boxArt', platform: 'msstore', label: 'Microsoft Store 1:1 box art', size: [1080, 1080], sizes: [[1080, 1080], [2160, 2160]], format: 'png', alpha: 'keep', maxBytes: 50 * MiB, min: 1, max: 1, required: false, localized: true, sources: ['design'], folder: 'msstore', directory: 'artwork/msstore/{locale}', file: 'box-art', upload: 'manual', guides: [], note: 'Listed as required by the MSI/EXE page and as games-only by the MSIX page: check Partner Center.' },
+    { id: 'msstore.poster', platform: 'msstore', label: 'Microsoft Store 2:3 poster art', size: [720, 1080], sizes: [[720, 1080], [1440, 2160]], format: 'png', alpha: 'keep', maxBytes: 50 * MiB, min: 1, max: 1, required: false, localized: true, sources: ['design'], folder: 'msstore', directory: 'artwork/msstore/{locale}', file: 'poster', upload: 'manual', guides: [] },
+    { id: 'msstore.superHero', platform: 'msstore', label: 'Microsoft Store 16:9 super hero art', size: [1920, 1080], sizes: [[1920, 1080], [3840, 2160]], format: 'png', alpha: 'keep', maxBytes: 50 * MiB, min: 1, max: 1, required: false, localized: false, sources: ['design'], folder: 'none', directory: 'artwork/msstore', file: 'super-hero', upload: 'manual', guides: [{ label: 'Keep key content out of the bottom third', bottom: 1 / 3 }], note: 'No title or other text, and avoid showing the app UI.' }
   ]
   return specs
 }
@@ -72,13 +73,25 @@ function customSpec(entry: MediaCustomAsset): MediaSpec {
     folder: 'app', directory: entry.directory ?? `artwork/${entry.platform}/{locale}`, file: max > 1 ? `${name}-` : name, upload: 'manual', guides: [], custom: true
   }
 }
+const RENAMED_MEDIA = ['screenshots', 'tile', 'boxArt', 'poster', 'superHero'].map(name => `windows.${name}`)
+/** The Microsoft Store assets were named `windows` in 0.17: say what they are called now instead of reporting an unknown name. */
+function rejectRenamed(media: MediaConfig): void {
+  const own = new Set((media.custom ?? []).map(entry => entry?.id))
+  const ids = (value: unknown) => Array.isArray(value) ? value : value && typeof value === 'object' ? Object.keys(value) : []
+  const fields = { platforms: media.platforms, assets: media.assets, exclude: media.exclude, designs: media.designs, sizes: media.sizes, scenes: media.scenes, sources: media.sources }
+  for (const [field, value] of Object.entries(fields)) for (const name of ids(value)) {
+    const old = name === 'windows' && field === 'platforms' ? 'windows' : RENAMED_MEDIA.includes(name) && !own.has(name) ? name : undefined
+    if (old) throw new Failure(`media.${field}: ${old} was renamed ${old === 'windows' ? 'msstore' : old.replace('windows.', 'msstore.')} (the Microsoft Store assets are now msstore.*, written to artwork/msstore/<Store language>); rename it`)
+  }
+}
 const identifier = /^[a-z][a-z0-9]*(?:[.-][a-zA-Z0-9]+)*$/u
 const dimension = (value: unknown) => Number.isInteger(value) && (value as number) > 0 && (value as number) <= 8192
 
 /** Structural checks that need no project context. Asset ids are checked against the catalog here so a typo fails at load time. */
 export function validateMedia(config: Config): void {
+  if (!config.media) return
   const media = config.media
-  if (!media) return
+  rejectRenamed(media)
   const keys = (entry: unknown, allowed: string[], label: string) => { requireValue(entry !== null && typeof entry === 'object' && !Array.isArray(entry), `${label} must be an object`); for (const key of Object.keys(entry as object)) requireValue(allowed.includes(key), `Unknown ${label} field: ${key}`) }
   keys(media, ['root', 'platforms', 'assets', 'exclude', 'locales', 'defaultLocale', 'designs', 'sizes', 'scenes', 'sources', 'custom', 'background', 'clock', 'offline', 'jobs', 'serve', 'capture', 'viewer', 'hooks'], 'media')
   const text = (value: unknown, label: string) => requireValue(typeof value === 'string' && value.length > 0 && !value.includes('\0'), `${label} must be a non-empty string`)
@@ -168,13 +181,14 @@ export function sizeProblem(spec: MediaSpec, width: number, height: number): str
 export interface ResolvedMedia { specs: MediaSpec[]; locales: MediaLocale[]; defaultLocale: MediaLocale; sizeOf(spec: MediaSpec): [number, number]; sourceOf(spec: MediaSpec): MediaSource }
 /** The enabled specs and languages for a project. Throws on anything inconsistent, such as a size the store does not accept. */
 export function resolveMedia(config: Config): ResolvedMedia {
+  requireValue(config.media, 'Configure media in reusable-dev-scripts.config.mjs first')
   const media = config.media
-  requireValue(media, 'Configure media in reusable-dev-scripts.config.mjs first')
+  rejectRenamed(media)
   const raw = media.locales ?? config.store?.locales
   requireValue(raw?.length, 'Configure media.locales, or store.locales to reuse the store languages')
-  const locales: MediaLocale[] = raw.map(entry => typeof entry === 'string' ? { app: entry, android: entry, ios: entry } : { app: entry.app, android: entry.android, ios: entry.ios })
+  const locales: MediaLocale[] = raw.map(entry => typeof entry === 'string' ? { app: entry, android: entry, ios: entry, msstore: msstoreLocale({ ios: entry }) } : { app: entry.app, android: entry.android, ios: entry.ios, msstore: msstoreLocale(entry) })
   for (const locale of locales) for (const code of Object.values(locale)) requireValue(/^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/u.test(code), `Invalid language code: ${code}`)
-  for (const key of ['app', 'android', 'ios'] as const) requireValue(new Set(locales.map(locale => locale[key])).size === locales.length, `Duplicate ${key} language folder`)
+  for (const key of ['app', 'android', 'ios', 'msstore'] as const) requireValue(new Set(locales.map(locale => locale[key])).size === locales.length, `Duplicate ${key} language folder`)
   const defaultLocale = media.defaultLocale ? locales.find(locale => locale.app === media.defaultLocale) : locales[0]
   requireValue(defaultLocale, 'media.defaultLocale must be one of the configured languages')
   const platforms = media.platforms ?? ['android', 'ios']

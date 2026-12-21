@@ -17,12 +17,18 @@ import {
   IOS_ROOT_TEXT,
   IOS_SCREENSHOT,
   IOS_TEXT,
+  MSSTORE_FEATURES,
+  MSSTORE_ROOT_TEXT,
+  MSSTORE_SCREENSHOT,
+  MSSTORE_TEXT,
 } from './specs.mjs'
 
 
 export function createStoreMetadata(settings) {
 const root = settings.root
 const LOCALES = settings.locales
+// The Microsoft Store listing can cover fewer languages than the apps.
+const MSSTORE_LOCALES = settings.msstoreLocales ?? LOCALES
 const DEFAULT_LOCALE = settings.defaults
 const IOS_DEVICE_SETS = settings.devices
 const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg']
@@ -57,6 +63,9 @@ function createPaths(storeDir) {
     fastlane,
     android: join(fastlane, 'metadata/android'),
     ios: join(fastlane, 'metadata/ios'),
+    msstore: join(fastlane, 'metadata/msstore'),
+    // Raw screenshots of the app itself, written by `rds media render` (or by hand) for the Microsoft Store.
+    artwork: join(storeDir, 'artwork/msstore'),
     screenshots: join(fastlane, 'screenshots'),
     previews: join(fastlane, 'previews'),
   }
@@ -150,6 +159,22 @@ function checkKind(kind, text, report, where) {
     report.add('error', where, 'must be a full https:// URL')
   if (kind === 'youtube' && !YOUTUBE_PATTERN.test(text))
     report.add('error', where, 'must be a YouTube watch or youtu.be URL')
+  if (kind === 'features') {
+    const lines = text.split('\n')
+    if (lines.some((line) => !line.trim())) report.add('warn', where, 'has an empty line; one feature per line')
+    if (lines.length > MSSTORE_FEATURES.max)
+      report.add('error', where, `lists ${lines.length} features, the Microsoft Store keeps at most ${MSSTORE_FEATURES.max}`)
+    lines.forEach((line, index) => {
+      if ([...line].length > MSSTORE_FEATURES.maxLength)
+        report.add('error', where, `feature ${index + 1} is ${[...line].length} characters, limit ${MSSTORE_FEATURES.maxLength}`)
+    })
+  }
+  if (kind === 'terms') {
+    const words = text.split(',').map((word) => word.trim().toLowerCase())
+    if (words.some((word) => !word)) report.add('warn', where, 'has an empty search term; separate terms with commas')
+    const duplicates = words.filter((word, index) => word && words.indexOf(word) !== index)
+    if (duplicates.length) report.add('warn', where, `repeats ${[...new Set(duplicates)].join(', ')}`)
+  }
   if (kind === 'keywords') {
     const words = text.split(',')
     if (text.includes(', ') || text.includes(' ,'))
@@ -183,6 +208,8 @@ async function checkFields(report, directory, fields, label) {
         `${field.label} is ${length} ${field.measure ? 'bytes' : 'characters'}, limit ${field.max}`,
       )
     }
+    if (field.soft && length > field.soft)
+      report.add('warn', where, `${field.label} is ${length} characters; some views show only the first ${field.soft}`)
     checkKind(field.kind, text, report, where)
   }
   if (unfilled.length) report.add('todo', label, `no copy yet for ${unfilled.join(', ')}`)
@@ -194,13 +221,15 @@ async function checkFields(report, directory, fields, label) {
     )
 }
 
-async function checkStrayFolders(report, directory, known, label, ignore = []) {
+async function checkStrayFolders(report, directory, known, label, ignore = [], own = false) {
   for (const entry of (await listDir(directory)) ?? []) {
     if (entry.isDirectory() && !known.includes(entry.name) && !ignore.includes(entry.name)) {
       report.add(
         'warn',
         `${label}/${entry.name}`,
-        'is not one of the supported store languages; fastlane would create it as a new localization',
+        own
+          ? 'is not one of the configured store languages and is never uploaded'
+          : 'is not one of the supported store languages; fastlane would create it as a new localization',
       )
     }
   }
@@ -262,6 +291,20 @@ async function checkIosText(report, paths) {
     IOS_REVIEW_TEXT,
     'ios/review_information',
   )
+}
+
+async function checkMsstoreText(report, paths) {
+  const known = MSSTORE_LOCALES.map((locale) => locale.msstore)
+  await checkStrayFolders(report, paths.msstore, known, shown(paths.msstore), [], true)
+  for (const code of known) {
+    const directory = join(paths.msstore, code)
+    if (!pathExists(directory)) {
+      report.add('todo', `msstore/${code}`, 'language folder missing; run rds store scaffold --platform msstore')
+      continue
+    }
+    await checkFields(report, directory, MSSTORE_TEXT, `msstore/${code}`)
+  }
+  await checkFields(report, paths.msstore, MSSTORE_ROOT_TEXT, 'msstore')
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -566,6 +609,33 @@ async function checkIosPreviews(report, paths) {
   }
 }
 
+/** Desktop screenshots for the Microsoft Store: raw captures of the app itself, never designs, so only their format and size are checked. */
+async function checkMsstoreMedia(report, paths, { allLocales }) {
+  const spec = MSSTORE_SCREENSHOT
+  for (const locale of MSSTORE_LOCALES) {
+    const code = locale.msstore
+    const isDefault = code === DEFAULT_LOCALE.msstore
+    const directory = join(paths.artwork, code)
+    const where = `artwork/msstore/${code}`
+    const files = (await listFiles(directory, IMAGE_EXTENSIONS)).filter((file) => /^screenshot-\d+/u.test(file))
+    if (!files.length) {
+      if (isDefault || allLocales)
+        report.add('todo', where, `Microsoft Store screenshots: add ${spec.min} to ${spec.max} (screenshot-01.png ...), raw captures of the app (rds media capture, then render)`)
+      continue
+    }
+    if (files.length > spec.max) report.add('error', where, `${files.length} screenshots, the Microsoft Store keeps at most ${spec.max}`)
+    for (const file of files) {
+      const fileWhere = `${where}/${file}`
+      if (extname(file).toLowerCase() !== '.png') { report.add('error', fileWhere, 'must be a .png file'); continue }
+      const info = await readImage(join(directory, file))
+      if (!checkImageCommon(report, fileWhere, info, { alpha: 'ok', maxBytes: spec.maxBytes })) continue
+      const [short, long] = [Math.min(info.width, info.height), Math.max(info.width, info.height)]
+      if (short < spec.shortMin || short > spec.shortMax || long < spec.longMin || long > spec.longMax)
+        report.add('error', fileWhere, `is ${info.width}×${info.height}; the short side must be ${spec.shortMin}–${spec.shortMax} px and the long side ${spec.longMin}–${spec.longMax} px`)
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Commands
 
@@ -575,24 +645,29 @@ async function runCheck(options, paths) {
   const platform = options.platform ?? 'all'
   if (!['all', 'text', 'media'].includes(scope))
     throw new Error('--scope must be all, text or media')
-  if (!['all', 'android', 'ios'].includes(platform))
-    throw new Error('--platform must be all, android or ios')
+  if (!['all', 'android', 'ios', 'msstore'].includes(platform))
+    throw new Error('--platform must be all, android, ios or msstore')
   const report = new Report(Boolean(options.strict))
   const withText = scope !== 'media'
   const withMedia = scope !== 'text'
   const mediaOptions = { allLocales: Boolean(options['all-locales']) }
 
   await assertLocalesMatchApp(report)
-  if (platform !== 'ios') {
+  if (platform === 'all' || platform === 'android') {
     if (withText) await checkAndroidText(report, paths)
     if (withMedia) await checkAndroidMedia(report, paths, mediaOptions)
   }
-  if (platform !== 'android') {
+  if (platform === 'all' || platform === 'ios') {
     if (withText) await checkIosText(report, paths)
     if (withMedia) {
       await checkIosScreenshots(report, paths, mediaOptions)
       await checkIosPreviews(report, paths)
     }
+  }
+  // `all` covers the Microsoft Store only for a project that has set it up (store.msstoreId).
+  if (platform === 'msstore' || (platform === 'all' && settings.msstore)) {
+    if (withText) await checkMsstoreText(report, paths)
+    if (withMedia) await checkMsstoreMedia(report, paths, mediaOptions)
   }
   return report
 }
@@ -612,6 +687,8 @@ async function assertLocalesMatchApp(report) {
 }
 
 async function scaffold(options, paths) {
+  const only = options.platform === 'msstore'
+  const withMsstore = only || (options.platform !== 'android' && options.platform !== 'ios' && settings.msstore)
   const created = []
   const make = async (directory, { keep = false } = {}) => {
     settings.safePath(directory)
@@ -629,7 +706,14 @@ async function scaffold(options, paths) {
     created.push(path)
   }
 
-  for (const locale of LOCALES) {
+  if (withMsstore) {
+    for (const locale of MSSTORE_LOCALES) {
+      for (const field of MSSTORE_TEXT) await touch(join(paths.msstore, locale.msstore, field.file))
+      await make(join(paths.artwork, locale.msstore), { keep: locale.msstore === DEFAULT_LOCALE.msstore })
+    }
+    for (const field of MSSTORE_ROOT_TEXT) await touch(join(paths.msstore, field.file))
+  }
+  for (const locale of only ? [] : LOCALES) {
     // Only the default language's media folders are kept in git while empty; the rest appear when
     // artwork is added (the store falls back to the default language).
     const androidDefault = locale.play === DEFAULT_LOCALE.android
@@ -643,10 +727,12 @@ async function scaffold(options, paths) {
     await make(join(paths.screenshots, locale.apple), { keep: iosDefault })
     await make(join(paths.previews, locale.apple), { keep: iosDefault })
   }
-  for (const field of IOS_ROOT_TEXT) {
-    if (field.required) await touch(join(paths.ios, field.file))
+  if (!only) {
+    for (const field of IOS_ROOT_TEXT) {
+      if (field.required) await touch(join(paths.ios, field.file))
+    }
+    await touch(join(paths.ios, 'review_information', 'notes.txt'))
   }
-  await touch(join(paths.ios, 'review_information', 'notes.txt'))
   settings.log(
     created.length
       ? created.map((path) => `created ${shown(path)}`).join('\n')
@@ -669,7 +755,8 @@ async function changelog(options, paths) {
   const force = Boolean(options.force)
   const report = new Report(false)
   let written = 0
-  for (const locale of LOCALES) {
+  const withAndroid = options.platform !== 'msstore'
+  for (const locale of withAndroid ? LOCALES : []) {
     const where = `android/${locale.play}/changelogs/${versionCode}.txt`
     const source =
       typeof options.text === 'string'
@@ -701,7 +788,30 @@ async function changelog(options, paths) {
       written += 1
     else report.add('warn', where, 'kept the existing file (use --force to overwrite)')
   }
-  settings.log(`wrote ${written} changelogs for versionCode ${versionCode}`)
+  if (withAndroid) settings.log(`wrote ${written} changelogs for versionCode ${versionCode}`)
+  // The Microsoft Store has one "What's new" per language and version, kept in release_notes.txt: copy the iOS text into it.
+  if (options.platform === 'msstore' || (options.platform === undefined || options.platform === 'all') && settings.msstore) {
+    const limit = MSSTORE_TEXT.find((field) => field.file === 'release_notes.txt').max
+    let copied = 0
+    for (const locale of MSSTORE_LOCALES) {
+      const where = `msstore/${locale.msstore}/release_notes.txt`
+      const source =
+        typeof options.text === 'string'
+          ? options.text
+          : await readListing(join(paths.ios, locale.apple, 'release_notes.txt'), report, `ios/${locale.apple}/release_notes.txt`)
+      if (!source) {
+        report.add('warn', where, 'skipped: no release notes to copy')
+        continue
+      }
+      if ([...source].length > limit) {
+        report.add('error', where, `skipped: ${[...source].length} characters, the Microsoft Store allows ${limit}; shorten it or use --text`)
+        continue
+      }
+      if (await writeText(join(paths.msstore, locale.msstore, 'release_notes.txt'), source, { force })) copied += 1
+      else report.add('warn', where, 'kept the existing file (use --force to overwrite)')
+    }
+    settings.log(`wrote ${copied} Microsoft Store release notes`)
+  }
   report.print()
   if (report.count('error')) throw new Error('Store metadata validation failed')
 }

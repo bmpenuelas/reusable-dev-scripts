@@ -31,7 +31,7 @@ export function mediaEnvironment(ctx: Context): MediaEnv {
   const media = ctx.section('media'), resolved = resolveMedia(ctx.config)
   const root = ctx.path(media.root ?? 'media')
   const platform = ctx.string('platform')
-  if (platform) requireValue(resolved.specs.some(spec => spec.platform === platform), `--platform ${platform} matches no enabled asset`)
+  if (platform) requireValue(resolved.specs.some(spec => spec.platform === platform), `--platform ${platform} matches no enabled asset${platform === 'windows' ? ' (the Microsoft Store platform is now msstore)' : ''}`)
   const wantedAssets = csv(ctx.string('assets'))
   for (const id of wantedAssets) requireValue(resolved.specs.some(spec => spec.id === id), `--assets names an asset that is not enabled: ${id}`)
   const specs = resolved.specs.filter(spec => (!platform || spec.platform === platform) && (!wantedAssets.length || wantedAssets.includes(spec.id)))
