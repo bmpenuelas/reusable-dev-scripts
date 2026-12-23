@@ -9,11 +9,11 @@ export function isUuid(value: unknown): value is string {
 
 /** Local credentials never become command arguments, logs, or backend variables. */
 export async function credentials(ctx: Context, file?: string): Promise<NodeJS.ProcessEnv> {
-  return { ...(file ? parseEnv(await readFile(ctx.path(file), 'utf8')) : {}), ...process.env }
+  return { ...(file ? parseEnv(await readFile(ctx.path(file.replaceAll('{env}', ctx.environment)), 'utf8')) : {}), ...process.env }
 }
 
 export async function environmentFile(ctx: Context, file: string, exclude: readonly string[] = []): Promise<Record<string, string>> {
-  const values = parseEnv(await readFile(ctx.path(file), 'utf8'))
+  const values = parseEnv(await readFile(ctx.path(file.replaceAll('{env}', ctx.environment)), 'utf8'))
   const result = Object.fromEntries(Object.entries(values).filter((entry): entry is [string, string] => entry[1] !== undefined && !exclude.includes(entry[0])))
   requireValue(Object.keys(result).length > 0, 'Refusing to replace a remote environment with an empty file')
   requireValue(!Object.keys(result).some(key => /^(?:HOSTINGER_API_TOKEN|CLOUDFLARE_API_TOKEN)$/u.test(key)), 'Deployment tokens must not be sent to an application')

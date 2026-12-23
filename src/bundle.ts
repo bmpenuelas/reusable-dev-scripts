@@ -1,9 +1,11 @@
 // `rds bundle node`: a self-contained npm application directory from one workspace package.
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 import { inside, outputPath, requireValue } from './runtime.js'
 import { globToRegExp, loadWorkspace, posix, readPackageJson } from './workspace.js'
+import { approve } from './interaction.js'
+import { withLock } from './lock.js'
 import type { Context } from './context.js'
 import type { BundleSettings, BundleTarget } from './types.js'
 import type { Workspace, WorkspacePackage } from './workspace.js'
@@ -362,4 +364,36 @@ export async function bundleNode(ctx: Context, requested?: string): Promise<stri
   }
   say(`Bundle written to ${rel(output)} (${files.length} file(s))`)
   return output
+}
+
+/** Refresh only an explicitly configured source lock copied into the generated npm bundle. */
+export async function refreshBundleLock(ctx: Context): Promise<void> {
+  const { name, settings, output } = bundleSettings(ctx)
+  const fill = (value: string) => value.replaceAll('{name}', name).replaceAll('{env}', ctx.environment)
+  const inputs = (settings.include ?? []).filter(entry => fill(entry.to ?? basename(entry.from)) === 'package-lock.json')
+  requireValue(inputs.length === 1, 'Configure one bundle include copied to package-lock.json before refreshing its lock')
+  const source = ctx.path(fill(inputs[0]!.from))
+  requireValue(existsSync(source) && lstatSync(source).isFile(), 'The source bundle lock must be an existing regular file')
+  await approve(ctx, 'Rebuild the local bundle, refresh its npm lock, audit production dependencies, and update the explicitly configured source lock?', 'Bundle lock refresh requires --yes')
+  await ctx.guard()
+  if (ctx.dryRun) { ctx.log('[plan] Build bundle; npm install --package-lock-only --ignore-scripts; npm audit --omit=dev; update configured source lock only after successful audit. No writes or registry requests.'); return }
+  await withLock(ctx, 'bundle node-lock', async () => {
+    const before = readFileSync(source, 'utf8')
+    const sourceManifest = ctx.path(join(settings.package, 'package.json')), beforeManifest = readFileSync(sourceManifest, 'utf8')
+    const built = await bundleNode(ctx, name)
+    requireValue(built === output, 'Unexpected bundle output directory')
+    await ctx.run('npm', ['install', '--package-lock-only', '--ignore-scripts', '--include=optional', '--no-audit', '--no-fund'], { cwd: output, label: 'Refresh standalone npm lock' })
+    await ctx.run('npm', ['audit', '--omit=dev', '--audit-level', 'high'], { cwd: output, label: 'Audit standalone production dependencies' })
+    const lock = readFileSync(join(output, 'package-lock.json'), 'utf8'), parsed = JSON.parse(lock)
+    const manifest = readPackageJson(join(output, 'package.json'))
+    requireValue(parsed.lockfileVersion >= 2 && parsed.packages?.['']?.name === manifest.name, 'Generated lockfile does not describe the selected bundle')
+    for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies'] as const) requireValue(JSON.stringify(sorted(section(parsed.packages[''][field], field))) === JSON.stringify(sorted(section(manifest[field], field))), 'Generated lock dependency set differs from bundle manifest')
+    requireValue(readFileSync(sourceManifest, 'utf8') === beforeManifest, 'Source package changed during refresh; review and retry')
+    requireValue(readFileSync(source, 'utf8') === before && lstatSync(source).isFile(), 'Source lock changed during refresh; review and retry')
+    const temporary = `${source}.rds-${process.pid}.tmp`
+    try { writeFileSync(temporary, lock, { flag: 'wx' }); renameSync(temporary, source) }
+    finally { if (existsSync(temporary)) rmSync(temporary, { force: true }) }
+    await bundleNode(ctx, name) // Regenerate the bundle manifest after the source lock changes.
+    ctx.log('[rds] Standalone lock refreshed; review the diff including platform-specific optional dependencies before committing')
+  })
 }

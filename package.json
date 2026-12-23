@@ -1,6 +1,6 @@
 {
   "name": "reusable-dev-scripts",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "license": "MIT",
   "description": "Type-specific development and release tooling for Vue, Expo (React Native), Capacitor, stores, extensions and desktop apps",
   "type": "module",
@@ -19,6 +19,10 @@
     "./secret-env": {
       "types": "./dist/secret-env.d.ts",
       "import": "./dist/secret-env.js"
+    },
+    "./apple-secret": {
+      "types": "./dist/apple-secret.d.ts",
+      "import": "./dist/apple-secret.js"
     },
     "./bunny": {
       "types": "./dist/bunny.d.ts",

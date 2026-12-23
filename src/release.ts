@@ -125,6 +125,8 @@ async function runRelease(ctx: Context, name: string, settings: ReleaseSettings)
   const reached = Object.values(unfinished?.destinations ?? {}).some(outcome => outcome !== 'failed')
   requireValue(resume || !reached || ctx.boolean('discard') || ctx.dryRun, `The ${name} release of ${unfinished?.appVersion} did not finish and may have reached a destination: pass --resume to finish it, or --discard to start over`)
   if (resume) requireValue(await currentVersion() === unfinished!.appVersion, `The version changed since the unfinished release of ${unfinished!.appVersion}; use --discard to start over`)
+  // A release that sent nothing anywhere has not used its number: a new run keeps it, unless --discard starts over.
+  const unused = !resume && !ctx.boolean('discard') && !reached && unfinished?.bumped === true && !!unfinished.appVersion && await currentVersion() === unfinished.appVersion
   const state: State = resume ? unfinished! : { version: 1, target: name, environment: ctx.environment, appVersion: await currentVersion(), bumped: false, destinations: {}, complete: false, startedAt: new Date().toISOString() }
   const save = async () => { if (ctx.dryRun) return; await mkdir(join(stateFile, '..'), { recursive: true }); await writeFile(stateFile, `${JSON.stringify(state, null, 2)}\n`) }
   const attested = ctx.string('accepted')
@@ -132,10 +134,9 @@ async function runRelease(ctx: Context, name: string, settings: ReleaseSettings)
     requireValue(resume && state.destinations[attested] === 'unknown', '--accepted names a destination whose outcome is unknown, together with --resume')
     state.destinations[attested] = 'accepted'; await save()
   }
-  if (unfinished && !resume) ctx.log(`[rds] The unfinished release of ${unfinished.appVersion} is discarded`)
+  if (unfinished && !resume && !unused) ctx.log(`[rds] The unfinished release of ${unfinished.appVersion} is discarded`)
   const everywhere = destinations.every(destination => state.destinations[destination] === 'accepted')
 
-  const bump = ctx.boolean('no-bump') || resume ? false : settings.bump ?? false
   let artifact = state.artifact ? ctx.path(state.artifact) : undefined
   const tokens = () => ({ env: ctx.environment, platform, root: ctx.root, version: state.appVersion, ...(artifact ? { artifact } : {}) })
   const expand = (value: string) => value.replace(/\{(env|platform|root|version|artifact)\}/gu, (token, key: string) => {
@@ -168,6 +169,31 @@ async function runRelease(ctx: Context, name: string, settings: ReleaseSettings)
 
   ctx.log(`${ctx.dryRun ? '[plan]' : '[rds]'} Release ${name} (${kind}, ${ctx.environment})${resume ? ', resumed' : ''}`)
   await ctx.guard(ctx.root, platform)
+  const manifest = kind === 'vscode' && existsSync(source) ? JSON.parse(await readFile(source, 'utf8')) : undefined
+  /** Asks the destination whether it has this release; `unknown` when nothing can tell. */
+  const accepted = async (destination: string): Promise<Outcome> => {
+    if (settings.publish) {
+      if (!settings.publish.check) return 'unknown'
+      try { await step(`Ask whether ${destination} has the release`, { ...settings.publish, command: settings.publish.check, label: undefined }, { capture: true }); return 'accepted' }
+      catch (error) { return error instanceof Failure && error.exitCode === CHECK_NOT_ACCEPTED ? 'failed' : 'unknown' }
+    }
+    if (kind !== 'vscode') return 'unknown'
+    const found = await published(ctx, destination as 'marketplace' | 'openvsx', ctx.moduleRoot('vscode'), `${manifest.publisher}.${manifest.name}`, state.appVersion)
+    return found === true ? 'accepted' : found === false ? 'failed' : 'unknown'
+  }
+
+  // The number may have been published outside this release. Where the destination can say so, it is not used again.
+  let taken = false
+  if (unused && !ctx.dryRun) for (const destination of destinations) if (await accepted(destination) === 'accepted') { taken = true; break }
+  const keep = unused && !taken
+  if (taken) ctx.log(`[rds] A destination already has ${state.appVersion}, so the unfinished release of it is discarded`)
+  if (keep) {
+    ctx.log(`${ctx.dryRun ? '[plan]' : '[rds]'} The unfinished release of ${state.appVersion} reached no destination: this run keeps that version and builds again`)
+    // Saved at once, so that a later --resume cannot send the file of the earlier run.
+    state.bumped = true
+    await save()
+  }
+  const bump = ctx.boolean('no-bump') || resume || keep ? false : settings.bump ?? false
   // The artifact of a resumed release is reused only while it is exactly what was recorded.
   const intact = async () => !!artifact && !!state.sha256 && existsSync(artifact) && existsSync(recordPath(artifact)) && (await fileDigest(artifact)).sha256 === state.sha256
 
@@ -240,19 +266,6 @@ async function runRelease(ctx: Context, name: string, settings: ReleaseSettings)
     })
   }
 
-  const manifest = kind === 'vscode' && existsSync(source) ? JSON.parse(await readFile(source, 'utf8')) : undefined
-  /** Asks the destination whether it has this release; `unknown` when nothing can tell. */
-  const accepted = async (destination: string): Promise<Outcome> => {
-    if (settings.publish) {
-      if (!settings.publish.check) return 'unknown'
-      try { await step(`Ask whether ${destination} has the release`, { ...settings.publish, command: settings.publish.check, label: undefined }, { capture: true }); return 'accepted' }
-      catch (error) { return error instanceof Failure && error.exitCode === CHECK_NOT_ACCEPTED ? 'failed' : 'unknown' }
-    }
-    if (kind !== 'vscode') return 'unknown'
-    const found = await published(ctx, destination as 'marketplace' | 'openvsx', ctx.moduleRoot('vscode'), `${manifest.publisher}.${manifest.name}`, state.appVersion)
-    return found === true ? 'accepted' : found === false ? 'failed' : 'unknown'
-  }
-
   // Runs also when every destination already has the release, so that steps after publishing are not lost on a resume.
   await stage('publish', async () => {
     for (const destination of destinations) {
@@ -280,7 +293,7 @@ async function runRelease(ctx: Context, name: string, settings: ReleaseSettings)
         state.destinations[destination] = await accepted(destination)
         await save()
         if (state.destinations[destination] === 'accepted') { ctx.log(`[rds] The publish step failed, but ${destination} has the release`); continue }
-        ctx.log(`[rds] ${destination}: ${state.destinations[destination] === 'failed' ? 'not accepted' : 'outcome unknown'}. The version stays; finish with --resume`)
+        ctx.log(`[rds] ${destination}: ${state.destinations[destination] === 'failed' ? 'not accepted' : 'outcome unknown'}. The version stays; ${Object.values(state.destinations).some(outcome => outcome !== 'failed') ? 'finish with --resume' : 'run the release again to build it anew, or --resume to send the same file'}`)
         throw error
       }
       state.destinations[destination] = 'accepted'; await save()

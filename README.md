@@ -180,9 +180,9 @@ Each command below starts with `rds`. Configure only the modules you use.
 | VS Code | `vscode package`, `publish` |
 | Electron | `electron dev`, `assets`, `clean`, `build`, `notarize`, `check-signing-identity` |
 | Native Swift | `swift icons`, `bundle` |
-| Cloudflare | `cloudflare setup-pages`, `setup-r2`, `setup-zone`, `zone-status`, `deploy-worker`, `migrate-d1` (`--local` for the local database), `d1-status`, `seed-d1`, `backup-d1`, `types`, `check-worker`, `deploy-pages`, `push-secrets`, `status`, `promote`, `rollback` |
-| Hostinger | `hostinger setup`, `deploy`, `status` |
-| Node bundle | `bundle node`: a self-contained npm application directory from a workspace package (`hostinger deploy --bundle` builds it first) |
+| Cloudflare | `cloudflare setup-pages`, `setup-r2`, `r2-status`, `setup-zone`, `zone-status`, `deploy-worker`, `migrate-d1` (`--local` for the local database), `d1-status`, `seed-d1`, `backup-d1`, `types`, `check-worker`, `deploy-pages`, `push-secrets`, `status`, `promote`, `rollback` |
+| Hostinger | `hostinger setup`, `deploy`, `apply-env`, `status` |
+| Node bundle | `bundle node`, `bundle node-lock`: a self-contained npm application directory from a workspace package and audited source lock refresh (`hostinger deploy --bundle` builds the bundle first) |
 | Hosting reset | `hosting reset`, `drop`, `recreate` (destructive, unprotected environments only) |
 | Browser extensions | `browser package` |
 | Bunny backup route | `bunny update` (steps from `bunny.update.<env>`) |

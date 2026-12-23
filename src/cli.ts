@@ -15,7 +15,7 @@ import { store } from './store.js'
 import { vscode, browserPackage } from './extensions.js'
 import { cloudflare } from './cloudflare.js'
 import { hostinger } from './hostinger.js'
-import { bundleNode } from './bundle.js'
+import { bundleNode, refreshBundleLock } from './bundle.js'
 import { hostingReset } from './hosting-reset.js'
 import { electron, swift } from './desktop.js'
 import { installSkill } from './skill.js'
@@ -56,7 +56,7 @@ export const commands: Record<string, string[]> = {
   'expo start': ['platform', 'host', 'port', 'dev-client', 'clear'],
   'expo export': ['platform', 'output', 'check', 'configuration', 'source-maps', 'clear'],
   'expo prebuild': ['platform', 'clean', 'if-changed'],
-  'expo run': ['platform', 'device', 'configuration', 'clean', 'port', 'no-bundler'],
+  'expo run': ['platform', 'device', 'physical', 'configuration', 'clean', 'port', 'no-bundler'],
   'expo status': ['port', 'check'],
   'expo install': ['platform', 'device', 'physical', 'configuration', 'kind', 'clean', 'replace', 'launch'],
   'expo build': ['platform', 'provider', 'profile', 'local', 'output', 'format', 'configuration', 'kind', 'clean', 'reveal'],
@@ -99,15 +99,15 @@ export const commands: Record<string, string[]> = {
   'app-links generate': [], 'app-links check': [],
   'vendor update': ['only'], 'vendor install': ['only'], 'vendor lock': ['only'], 'vendor check': [],
   'swift icons': [], 'swift bundle': ['open'],
-  'cloudflare setup-pages': ['target', 'yes'], 'cloudflare setup-r2': ['target', 'yes'], 'cloudflare setup-zone': ['target', 'yes', 'prune', 'update-records'], 'cloudflare zone-status': ['target'],
+  'cloudflare setup-pages': ['target', 'yes'], 'cloudflare setup-r2': ['target', 'yes'], 'cloudflare r2-status': ['target'], 'cloudflare setup-zone': ['target', 'yes', 'prune', 'update-records'], 'cloudflare zone-status': ['target'],
   'hosting reset': ['hostinger-target', 'pages-target', 'confirm-host', 'confirm-project', 'output', 'check', 'yes', 'resume'],
   'hosting drop': ['hostinger-target', 'pages-target', 'confirm-host', 'confirm-project', 'output', 'check', 'yes', 'resume', 'keep-pages'],
   'hosting recreate': ['hostinger-target', 'pages-target', 'confirm-host', 'confirm-project', 'output', 'check', 'yes', 'resume', 'keep-pages'],
-  'hostinger setup': ['target', 'yes'], 'hostinger deploy': ['target', 'yes', 'bundle'], 'hostinger status': ['target', 'build-id'],
+  'hostinger setup': ['target', 'yes'], 'hostinger deploy': ['target', 'yes', 'bundle'], 'hostinger status': ['target', 'build-id'], 'hostinger apply-env': ['target', 'yes'],
   'cloudflare status': ['target', 'branch'], 'cloudflare d1-status': ['target'],
   'cloudflare promote': ['target', 'version-id', 'yes'], 'cloudflare rollback': ['target', 'version-id', 'deployment-id', 'yes'],
-  'cloudflare deploy-worker': ['target', 'yes'], 'cloudflare migrate-d1': ['target', 'yes', 'local'], 'cloudflare seed-d1': ['target'], 'cloudflare backup-d1': ['target', 'output', 'force'], 'cloudflare types': ['target', 'check'], 'cloudflare check-worker': ['target'], 'cloudflare deploy-pages': ['target', 'branch'], 'cloudflare push-secrets': ['target', 'secrets-file', 'yes', 'group'],
-  'bundle node': ['target'],
+  'cloudflare deploy-worker': ['target', 'yes'], 'cloudflare migrate-d1': ['target', 'yes', 'local'], 'cloudflare seed-d1': ['target'], 'cloudflare backup-d1': ['target', 'output', 'force'], 'cloudflare types': ['target', 'check'], 'cloudflare check-worker': ['target', 'output'], 'cloudflare deploy-pages': ['target', 'branch'], 'cloudflare push-secrets': ['target', 'secrets-file', 'yes', 'group'],
+  'bundle node': ['target'], 'bundle node-lock': ['target', 'yes'],
   'browser package': ['output'],
   'bunny update': [],
   'seo check': ['target', 'url', 'file', 'json', 'strict', 'max-urls'],
@@ -124,7 +124,7 @@ const describedHelp: Record<string, string> = {
   'expo start': 'Start the Metro dev server for the selected environment (never a protected one). --platform opens one platform, --dev-client targets a development build instead of Expo Go, --host lan|tunnel|localhost.',
   'expo export': 'Export the static web site and/or native bundles to expo.export.output (default dist), then run expo.export.afterExport. --platform android,ios,web or all. --check bundles into a scratch folder and deletes it: a compile check that needs no device and changes no output.',
   'expo prebuild': 'Generate ios/ and android/ from the app config (managed workflow only). CocoaPods are installed only on macOS. --clean regenerates from scratch. --if-changed skips a platform whose native folder exists and whose inputs (app config, app.json, package.json, plugins/, expo.prebuildInputs) are what the last successful prebuild saw.',
-  'expo run': 'Build, install and launch the app on one device or simulator with the local toolchain. --device <name> is required with --non-interactive; --configuration release builds the release variant. A Metro server of this app that already answers on the Metro port (for example from rds dev start) is used instead of starting a second one (expo run --no-bundler; Expo can attach to port 8081 only); --no-bundler forces that, --port sets the port of a server it starts.',
+  'expo run': 'Build, install and launch the app on one device or simulator with the local toolchain. --physical (Android) picks the only connected phone, never an emulator, and checks a --device serial against the phones adb lists. --device <name> or --physical is required with --non-interactive; --configuration release builds the release variant. A Metro server of this app that already answers on the Metro port (for example from rds dev start) is used instead of starting a second one (expo run --no-bundler; Expo can attach to port 8081 only); --no-bundler forces that, --port sets the port of a server it starts.',
   'expo status': 'Report whether a Metro dev server answers on the Metro port (--port, expo.start.port or 8081) and which project it serves. --check fails unless it is for this app.',
   'expo install': 'Build an APK with the local toolchain and install it on a connected Android device: prebuild (managed workflow), Gradle, then adb install with verification. --physical or --device <id> selects the device when several are connected, --replace removes the installed app and its data first, --launch starts it. --configuration debug (default) loads JavaScript from Metro; release embeds the bundle. Needs android.appId or android.appIdByEnv for --replace and --launch.',
   'net address': 'Print the private IPv4 address of this machine on the local network (real adapters before WSL/Hyper-V/Docker/VPN ones; override with RDS_LAN_ADDRESS). The same value fills {lan-address} in expo.environment, capacitor environment values and wait target URLs.',
@@ -142,7 +142,7 @@ const describedHelp: Record<string, string> = {
   'esp32 ports': 'List the USB serial ports (native Espressif USB vs USB-UART bridge), or with --port <flash port> and/or --native-port <port> print the port the firmware output arrives on: a UART bridge waits up to --timeout seconds (default 30) for exactly one native port, --no-auto keeps --port as given. --format text (default) or json.',
   'esp32 check-size': 'Compare a built ESP32 binary with its app partitions: --artifact <firmware.bin> --partitions <partitions.csv>, optionally --slot <name> and --min-free-bytes <n>. --format text (default) or json.',
   'bunny update': 'Routine update of a live Bunny route for --env <name>. Reads the route first (the inspect step), refuses a parked or unprovisioned route and rule drift, publishes, connects settings only on drift, then verifies. The steps are bunny.update.<env> in the configuration; rds runs no provider call itself. Production needs --allow-production.',
-  release: 'rds release <target>: run one release.targets entry through lock, preflight, bump, prepare, build, verify, publish and finalize. --no-bump keeps the package version; a fresh built-in Capacitor Android internal release still syncs it to Gradle. An unfinished release is continued with --resume (destinations that have it are skipped) or dropped with --discard. When a destination\'s outcome is unknown, --accepted <destination> records that it has the release and --force sends it again. --dry-run lists every step.',
+  release: 'rds release <target>: run one release.targets entry through lock, preflight, bump, prepare, build, verify, publish and finalize. --no-bump keeps the package version; a fresh built-in Capacitor Android internal release still syncs it to Gradle. A rerun after a release that no destination received keeps the number that run bumped. An unfinished release is continued with --resume (destinations that have it are skipped) or dropped with --discard. When a destination\'s outcome is unknown, --accepted <destination> records that it has the release and --force sends it again. --dry-run lists every step.',
   'artifact check': 'Check a folder or ZIP container (AAB, APK, IPA, VSIX) against the required and forbidden content of artifactChecks.<profile>: --artifact <path> --profile <name>.',
   doctor: 'Read-only: check that the tools and credential files the configured modules need are present on this machine.',
   'store archive': 'Build the iOS .ipa (macOS) and write its build record, without uploading. --testflight-only exports it for TestFlight internal testing only. With --platform msstore it builds nothing: it checks the .msix, .msixbundle or .msixupload (--artifact, else store.msstorePackage) against the version and store.msstoreIdentity and records it.',
@@ -162,10 +162,13 @@ const describedHelp: Record<string, string> = {
   'dev start': 'Run the prepare profile named by dev.prepare (unless --skip-prepare), then start the configured processes together until one ends.',
   'wait tcp': 'Wait for a configured TCP target. Run its optional start command only when a loopback target is not answering; starting in a protected environment requires --allow-production.',
   'wait http': 'Wait for an exact HTTP status and optional response-header marker from a configured wait target. Does not follow redirects.',
+  'bundle node-lock': 'Refresh the explicitly configured source package-lock.json through the built standalone npm bundle; audit before copying. Requires --yes; no deployment.',
   'bundle node': 'Build a self-contained npm application directory from one workspace package: the bundles entry chosen with --target (and --env when it uses {env} or environments). Copies the package files and extra includes, copies workspace:/link:/file: dependencies to vendor/ and rewrites them to file: references, resolves catalog: references, and drops devDependencies except keepDevDependencies. Cleans the output first (only inside the project) and writes bundle-manifest.json. --dry-run prints the plan and writes nothing. Needs no credentials, network or production approval.',
   'hostinger deploy': 'Replace the website contents and backend variables, then upload the directory with the Hostinger CLI and wait for the Node.js build. --bundle first builds the bundles entry named by the bundle setting of the target (the directory defaults to its output). Requires --yes; protected environments require --allow-production.',
   'seo check': 'Read-only SEO and social-sharing audit (GET requests only, no cookies or credentials) of a seo.targets entry (--target), or of the --url (absolute, or a path against the target baseUrl) and --file (built HTML file or glob) values, which are repeatable and replace the lists of the target. Checks status and redirects, title, description, canonical, robots, Open Graph and Twitter tags, og:image, JSON-LD, headings, hreflang, robots.txt and the sitemap; --max-urls caps the number checked. Exits non-zero on any error-level finding, --strict also on warnings; --json prints a machine-readable report. --dry-run prints the plan without requests.',
+  'hostinger apply-env': 'Replace complete runtime environment and restart the selected Node application without uploading or rebuilding; requires --yes and production approval.',
   'hostinger status': 'Read the latest or specified Node.js build for the selected site, without checking application health.',
+  'cloudflare r2-status': 'Read-only: compare bucket, CORS and lifecycle with configured R2 settings; no token creation or writes.',
   'cloudflare setup-r2': 'Create the R2 bucket of an r2 target if missing, then make its CORS and lifecycle rules match the configuration (only when they differ). With credentials, create a token scoped to that bucket and write its S3 keys to the Git-ignored file (mode 0600) unless the file has them. Requires --yes; protected environments require --allow-production; --dry-run makes no provider request.',
   'cloudflare setup-zone': 'Make a zone target match its configuration: create missing DNS records, then the Cache Rules, Single Redirect rules and response header Transform Rules whose ref is configured, then zone settings that differ. Other rules in each phase are kept in place. An existing record of the same type and name with different content or proxying is reported and the command fails before changing anything, unless --update-records. --prune removes rules with an rds_ ref that are no longer configured. Records are never deleted. Requires --yes; protected environments require --allow-production; --dry-run makes no provider request.',
   'cloudflare zone-status': 'Read-only: compare the DNS records, configured rules and settings of a zone target with the zone and report each difference. Exits with an error when there is any.',
@@ -177,7 +180,7 @@ const describedHelp: Record<string, string> = {
   'cloudflare seed-d1': 'Run the target\'s d1Seed SQL file against the LOCAL D1 database. It can never write to the remote database.',
   'cloudflare backup-d1': 'Export the remote D1 database to a new file: --output <file> (inside the project; --force replaces an existing file). Read-only on the remote; the file holds database content.',
   'cloudflare types': 'Generate the Worker types file with Wrangler, or verify it with --check. Without --env it uses the base target settings and Wrangler\'s top-level configuration.',
-  'cloudflare check-worker': 'Build and validate the Worker bundle without deploying (wrangler deploy --dry-run). Needs no production approval.',
+  'cloudflare check-worker': 'Build and validate the Worker bundle without deploying (wrangler deploy --dry-run). Optional --output <directory> retains the local bundle inside the project. Needs no production approval.',
   'cloudflare deploy-worker': 'Deploy the Worker. With --non-interactive, conflicts with remote changes abort the upload unless --yes is given.',
   'cloudflare push-secrets': 'Upload allowlisted secrets (--group <name> selects one of the target\'s secretGroups). With --non-interactive, a Worker that cannot be confirmed to exist is not created unless --yes is given.',
 }
@@ -276,7 +279,7 @@ export async function main(argv: string[], runner?: Runner, log: (message: strin
     case 'cloudflare': await cloudflare(ctx, action!); break
     case 'hosting': await hostingReset(ctx, undefined, undefined, action as 'reset' | 'drop' | 'recreate'); break
     case 'hostinger': await hostinger(ctx, action!); break
-    case 'bundle': await bundleNode(ctx); break
+    case 'bundle': await (action === 'node-lock' ? refreshBundleLock(ctx) : bundleNode(ctx)); break
     case 'browser': await browserPackage(ctx); break
     case 'bunny': await bunnyUpdate(ctx); break
     case 'prepare': await prepareRun(ctx); break

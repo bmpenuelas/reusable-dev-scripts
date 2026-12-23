@@ -23,7 +23,7 @@ The CLI separates workflows by project kind. A change for a Swift bundle should 
 | [src/versions.ts](../src/versions.ts) | Version preflight and monotonic native numbering |
 | [src/images.ts](../src/images.ts) / [src/screenshots.ts](../src/screenshots.ts) | Normalized assets, locale outputs, capture and resizing |
 | [src/locale-registration.ts](../src/locale-registration.ts) / [src/pbxproj.ts](../src/pbxproj.ts) | Read-only locale declaration checks, and verified, position-preserving Android/Xcode registration |
-| [src/archive.ts](../src/archive.ts) | Zip and tar.gz reading that refuses links, unsafe paths and oversized archives; nothing is written there |
+| [src/archive.ts](../src/archive.ts) | Zip and tar.gz reading that refuses unsafe paths, oversized archives and selected special tar entries; nothing is written there |
 | [src/vendor.ts](../src/vendor.ts) | HTTPS downloads pinned by a SHA-256 lock file, with a size limit and redirect rules |
 | [src/app-links.ts](../src/app-links.ts) | Association files from explicit identities, with refusal to drop unmanaged declarations |
 | [src/serial-ports.ts](../src/serial-ports.ts) | `esp32 ports`: USB serial port listing, native/bridge classification and the choice of the firmware output port; read-only, injectable machine for tests |
@@ -95,3 +95,8 @@ Keep machine-specific paths and credentials in ignored local files or CI secret 
 ## Hosting automation
 
 Cloudflare Pages project creation and Hostinger Web/Cloud deployment mechanics are shared commands. See [the hosting guide](hosting.md) for typed targets, credentials, dry-run behavior, provider prerequisites, and safety boundaries. Application seeds, mock/demo policy, database migrations at build time, and content-retention decisions remain in the consuming project.
+
+
+### Provider provisioning modules
+
+[src/cloudflare-provision.ts](../src/cloudflare-provision.ts) provides bounded, explicit Cloudflare API primitives; [src/hostinger-provision.ts](../src/hostinger-provision.ts) provides exact-identity site, SSH and mailbox setup. [src/operator-file.ts](../src/operator-file.ts) safely persists caller-serialized operator files and [src/apple-secret.ts](../src/apple-secret.ts) provides local OAuth signing and expiry inspection. They are public programmatic building blocks, not a generic task engine or provider policy layer.

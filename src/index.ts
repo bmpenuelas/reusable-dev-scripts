@@ -24,3 +24,13 @@ export type { FileReferences } from './env-files.js'
 export type { ApkInfo } from './apk.js'
 export { syncAppJson, expoPlatforms } from './expo.js'
 export type { ReleaseTarget, ReleaseSettings, ReleaseStep, ReleaseStage, ArtifactRule, AndroidSigning, Config, ExpoConfig, ExpoPlatform, Command, Hooks, Images, AssetCopy, AppLinks, NativeLocales, NativeLocaleTarget, LocaleRegistration, LocaleRegistrationTarget, Runner, Invocation, DevProcess, WaitTarget, SeoTarget, SeoConfigTarget, SeoRuleLevel, EnvModule, SecretsModule, SecretsInput, MediaConfig, MediaCaptureModule, MediaScene, MediaCustomAsset, BundleSettings, BundleTarget, BundleInclude, BundleRequirement, CloudflareSettings, ZoneRecord, ZoneCacheRule, ZoneRedirectRule, ZoneHeaderRule, ZoneSettings } from './types.js'
+
+export { createCloudflareProvisioner } from './cloudflare-provision.js'
+export type { CloudflareProvisionOptions } from './cloudflare-provision.js'
+export { discoverHostinger, provisionHostinger, setupHostingerSsh, setupHostingerMailbox } from './hostinger-provision.js'
+export type { HostingerProvisionOptions, HostingerMailboxOptions } from './hostinger-provision.js'
+export { cloudflare } from './cloudflare.js'
+export { hostinger } from './hostinger.js'
+export { credentials as providerCredentials } from './remote.js'
+
+export { writeOperatorFile } from './operator-file.js'

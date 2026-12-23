@@ -34,7 +34,7 @@ export function globToRegExp(pattern: string): RegExp {
   return new RegExp(`^${source}$`, 'u')
 }
 
-type Entry = { name: string; bytes: Uint8Array; mode?: number }
+type Entry = { name: string; bytes: Uint8Array; mode?: number; /** A link, device or other special entry: refused if it would be extracted. */ special?: boolean }
 const text = (block: Uint8Array) => { const end = block.indexOf(0); return Buffer.from(end < 0 ? block : block.subarray(0, end)).toString('utf8') }
 const octal = (block: Uint8Array) => { const value = text(block).trim(); return value ? Number.parseInt(value, 8) : 0 }
 
@@ -68,11 +68,12 @@ function readTar(data: Uint8Array, limit: number): Entry[] {
       }
       continue
     }
-    if (type === 'g') continue
+    // `g`: global pax data; `K`: the long target of the link that follows.
+    if (type === 'g' || type === 'K') continue
     const entryName = longName ?? paxName ?? name
     longName = undefined; paxName = undefined; paxSize = undefined
     if (type === '5') continue
-    requireValue(type === '0' || type === '7', `The archive contains an entry that is not a plain file or folder: ${entryName}`)
+    if (type !== '0' && type !== '7') { entries.push({ name: entryName, bytes: new Uint8Array(), special: true }); continue }
     total += body.length
     requireValue(total <= limit, 'The archive expands to more than vendor.maxExtractedBytes')
     entries.push({ name: entryName, bytes: body, mode: mode & 0o777 })
@@ -98,7 +99,7 @@ function safePath(name: string): string {
   return path
 }
 
-/** Files of an archive after strip/include/exclude. Links, devices, absolute paths and `..` are refused; nothing is written here. */
+/** Files of an archive after strip/include/exclude. A link or device that would be extracted is refused; absolute paths and `..` are refused anywhere. Nothing is written here. */
 export function extractArchive(bytes: Uint8Array, format: ArchiveFormat, limit: number, options: ExtractOptions = {}): Extracted[] {
   let entries: Entry[]
   try { entries = format === 'zip' ? readZip(bytes, limit) : readTar(gunzipSync(bytes, { maxOutputLength: limit + 1024 * 1024 }), limit) }
@@ -114,6 +115,7 @@ export function extractArchive(bytes: Uint8Array, format: ArchiveFormat, limit: 
     const path = parts.slice(strip).join('/')
     if (include.length && !include.some(pattern => pattern.test(path))) continue
     if (exclude.some(pattern => pattern.test(path))) continue
+    requireValue(!entry.special, `The archive contains an entry that is not a plain file or folder: ${entry.name}`)
     requireValue(!result.has(path), `The archive lists ${path} twice`)
     result.set(path, { path, bytes: entry.bytes, ...(entry.mode === undefined ? {} : { mode: entry.mode }) })
   }

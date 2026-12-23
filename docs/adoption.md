@@ -138,3 +138,6 @@ Keep an acceptance record of commands and artifact checks, without credentials o
 | Run several cron jobs on a Hostinger target | `hostinger.targets.<name>.cron` as a list of `{ name, schedule, command }` |
 
 See the [agent playbook](agents.md) for automated integration and the [safety model](safety.md) before side-effecting operations.
+
+
+For hosted projects with initial resource setup or operational maintenance, use the [hosting provisioning APIs](hosting.md#programmatic-bootstrap-and-runtime-only-updates), per-environment credential filenames, `hostinger apply-env`, `cloudflare r2-status` and `bundle node-lock` instead of duplicating provider requests or lockfile maintenance. Preserve exact resource identities, project policy, secret persistence, and approval gates. The provider API helpers were verified with mocked responses, not live accounts.

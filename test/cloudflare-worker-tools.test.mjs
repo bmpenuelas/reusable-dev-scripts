@@ -159,3 +159,17 @@ test('d1Seed and typesFile are validated as plain strings and unknown fields are
   assert.throws(() => validateConfig({ version: 1, cloudflare: { targets: { a: worker({ typesFile: 3 }) } } }), /typesFile/)
   assert.throws(() => validateConfig({ version: 1, cloudflare: { targets: { a: worker({ seedFile: 'x' }) } } }), /Unknown provider target field/)
 })
+
+test('check-worker can retain an explicitly requested local bundle without uploading', async () => {
+  const f = await setup(worker(), { env: 'production', output: '.wrangler/dry-run' })
+  await cloudflare(f.ctx, 'check-worker')
+  const [call] = only(f)
+  assert.deepEqual(call.args.slice(0, 4), ['deploy', '--dry-run', '--outdir', join(f.root, '.wrangler', 'dry-run')])
+  const escape = await setup(worker(), { env: 'staging', output: '../outside' })
+  await assert.rejects(cloudflare(escape.ctx, 'check-worker'), /inside its project/)
+  assert.equal(escape.calls.length, 0)
+  const dry = await setup(worker(), { env: 'staging', output: '.wrangler/dry-run', 'dry-run': true })
+  await cloudflare(dry.ctx, 'check-worker')
+  assert.equal(dry.calls.length, 0)
+  assert.equal(existsSync(join(dry.root, '.wrangler')), false)
+})

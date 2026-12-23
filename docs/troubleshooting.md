@@ -36,6 +36,7 @@ Start with `npm exec -- rds <module> <command> --help`. The [command registry](.
 | `cloudflare types --check` reports out-of-date types after adopting rds | Wrangler writes different types per `--env`. Run `types` without `--env` (the default) unless the file was generated for one environment, then regenerate once with the same arguments. |
 | `vscode publish` failed and the version is back to what it was | That is the rollback of `--bump`: nothing had been published. Fix the cause and run it again. If the Marketplace had already accepted the version, the bump stays and the message says to publish Open VSX without `--bump`. |
 | `vendor install` says the unpacked files differ from the lock | The `extract` settings (`strip`, `include`, `exclude`) changed since the lock was made, or the archive layout changed. Run `rds vendor update` and review the diff. |
+| `The archive contains an entry that is not a plain file or folder` | A link or device would be extracted. Narrow `extract.include` or `extract.exclude` to the regular files you need; links that are not selected are ignored. |
 | `vendor update` cannot look up the latest release | GitHub rate-limits unauthenticated requests: set `GITHUB_TOKEN`, or name a `tag` in the entry to skip the lookup. |
 | `Another rds command is changing this project` | Wait for the named command. If it is not running (another machine, or a copied folder), delete `.rds/lock`. |
 | `No build record beside …` or `The artifact changed after it was built` | Upload only what `rds android build` or `rds store archive` produced, unchanged. Build again. |
@@ -77,3 +78,8 @@ Start with `npm exec -- rds <module> <command> --help`. The [command registry](.
 Keep diagnostics safe: avoid copying credential files, full environment dumps, or unredacted invocation plans. A dry-run can validate the plan without proving that a native build, signature, remote account, or deployment will succeed.
 
 [Command reference](commands.md) · [Configuration patterns](configuration.md) · [Safety model](safety.md)
+
+
+### Provisioning stops on an existing or ambiguous resource
+
+Do not change IDs to make an error disappear. Inspect the exact selected provider account, order and resource; an incomplete website onboarding or missing token secret may require operator reconciliation. Never retry by deleting unknown data or rotating a credential implicitly. See [programmatic bootstrap](hosting.md#programmatic-bootstrap-and-runtime-only-updates).

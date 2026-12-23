@@ -83,7 +83,7 @@ export async function hostinger(ctx: Context, action: string, fetcher: typeof fe
     requireValue((await stat(directory)).isDirectory(), 'Hostinger directory must be a directory')
     requireValue((await stat(ctx.path(`${target.directory ?? '.'}/package.json`.replaceAll('{env}', ctx.environment)))).isFile(), 'Hostinger directory needs package.json')
   }
-  const effect = action === 'setup' ? 'create the database and cron job if missing' : 'replace the website contents and backend variables'
+  const effect = action === 'setup' ? 'create the database and cron job if missing' : action === 'apply-env' ? 'replace all runtime variables and restart without rebuilding' : 'replace the website contents and backend variables'
   await approve(ctx, `Hostinger ${action} on ${target.domain} (${ctx.environment}): ${effect}?`, 'Hostinger operations require --yes (deployment replaces website contents)')
   await ctx.guard()
   ctx.log(`${ctx.dryRun ? '[plan]' : '[rds]'} Hostinger ${action}: ${target.domain}`)
@@ -96,7 +96,7 @@ export async function hostinger(ctx: Context, action: string, fetcher: typeof fe
       for (const job of jobs) ctx.log(`[plan] Cron ${job.name ?? '(unnamed)'}: ${job.schedule} ${job.command}${managed ? ` # rds:${job.name}@${target.domain}` : ''}`)
       ctx.log(managed ? '[plan] Cron: add or update the jobs above by name, remove managed jobs of this site that are no longer configured; jobs without an rds marker are never touched' : '[plan] Cron: create the job if no job has this command; a different schedule is reported, not changed')
     }
-    ctx.log(action === 'setup' ? '[plan] Ensure named database and cron; never delete existing resources' : '[plan] Replace backend variables from envFile; upload and wait for the Node build')
+    ctx.log(action === 'setup' ? '[plan] Ensure named database and cron; never delete existing resources' : action === 'apply-env' ? '[plan] Replace backend variables from envFile and restart; no upload or build' : '[plan] Replace backend variables from envFile; upload and wait for the Node build')
     return
   }
   const secrets = await credentials(ctx, config.credentialsFile)
@@ -126,12 +126,17 @@ export async function hostinger(ctx: Context, action: string, fetcher: typeof fe
     if (target.cron) await setupCron(ctx, api, account, target, hostingerCrons(target.cron))
     return
   }
-  requireValue(action === 'deploy', 'Unknown Hostinger operation')
+  requireValue(action === 'deploy' || action === 'apply-env', 'Unknown Hostinger operation')
   // Hostinger rejects empty strings. Full replacement removes omitted keys instead of retaining stale values.
   const envVars = Object.entries(values).filter(([, value]) => value !== '').map(([key, value]) => ({ key, value }))
   requireValue(envVars.length > 0 && envVars.length <= 1000, 'Hostinger environment needs 1-1000 nonempty variables; refusing an empty replacement')
   requireValue(envVars.every(({ key }) => key.length <= 255 && /^[A-Z_][A-Z0-9_]*$/u.test(key)), 'Hostinger environment keys must be uppercase variable names of at most 255 characters')
   requireValue(envVars.every(({ value }) => [...value].length <= 8192), 'Hostinger environment values must be at most 8192 characters (values not shown)')
+  if (action === 'apply-env') {
+    await api(`${website}/nodejs/builds/settings/env`, 'PUT', { env_vars: envVars })
+    ctx.log('[rds] Hostinger runtime environment replaced; process restarted, no build or upload')
+    return
+  }
   // Fail before restarting the live app if the external upload CLI is absent or too old.
   const help = await ctx.run('hostinger', ['up', '--help'], { capture: true, label: 'Check Hostinger CLI installation' })
   requireValue(['--entry-file', '--source', '--no-wait', '--output-directory', '--root-directory'].every(flag => help.stdout.includes(flag)), 'Install a current Hostinger CLI with the up command before deploying')

@@ -72,6 +72,22 @@ test('globs: * stays in a folder, ** crosses folders, ? is one character', () =>
   assert.ok(globToRegExp('t?ol').test('tool') && !globToRegExp('t?ol').test('t/ol') && !globToRegExp('a.b').test('axb'))
 })
 
+test('a link in the archive is refused only when it would be extracted', () => {
+  // The layout of a real toolchain release: the wanted binary next to documentation links that are not wanted.
+  const archive = tarGz([
+    { name: 'tool-1/bin/tool', data: 'binary', mode: 0o755 },
+    { name: '././@LongLink', data: 'a/long/link/target', type: 'K' },
+    { name: 'tool-1/share/man/alias.1', type: '2' },
+    { name: 'tool-1/bin/pipe', type: '6' },
+  ])
+  assert.deepEqual(extractArchive(archive, 'tar.gz', 1e6, { strip: 1, include: ['bin/tool'] }).map(file => file.path), ['bin/tool'])
+  assert.deepEqual(extractArchive(archive, 'tar.gz', 1e6, { strip: 1, exclude: ['share/**', 'bin/pipe'] }).map(file => file.path), ['bin/tool'])
+  assert.throws(() => extractArchive(archive, 'tar.gz', 1e6, { strip: 1, include: ['bin/*'] }), /not a plain file or folder: tool-1\/bin\/pipe/)
+  assert.throws(() => extractArchive(archive, 'tar.gz', 1e6, { strip: 1, include: ['share/**'] }), /not a plain file or folder/)
+  // An excluded link still cannot name a path that leaves the folder.
+  assert.throws(() => extractArchive(tarGz([{ name: '../link', type: '2' }]), 'tar.gz', 1e6, { include: ['bin/**'] }), /unsafe path/)
+})
+
 test('tar.gz and zip extraction strips, filters and refuses anything that could escape or is a link', () => {
   const files = extractArchive(toolTar(), 'tar.gz', 1e6, { strip: 1, exclude: ['share/**'] })
   assert.deepEqual(files.map(file => file.path).sort(), ['LICENSE', 'bin/tool'])

@@ -2,6 +2,17 @@
 
 Behavior that consumers can notice. Pin an exact version and read the relevant entry before upgrading.
 
+## 0.19.0
+
+- **Behavior change**: running `rds release` again after a release that no destination received (a failed build, or a destination that said it does not have it) keeps the version that run bumped and builds again, instead of bumping once more and skipping a number. It asks the destinations that can answer first and bumps if one already has the number; `--discard` still starts over. Applies to every release kind. Tested with mocked build, registry and store commands only; no live publish or upload.
+
+- Added `cloudflare check-worker --output <directory>` (project-relative, contained): retain the dry-run Worker bundle for inspection without uploading. Tested with a mocked runner; no live deployment.
+
+- `vendor` tar.gz extraction refuses a link or special entry only when it would be extracted, so `include`/`exclude` can take single files out of an archive that also holds symlinks (for example the man pages of a toolchain release). GNU long link names (`K` headers) no longer fail the run. **Behavior change:** an archive with links outside the selected files was refused before.
+- Added `expo run --physical` (Android): the only connected physical phone, or the checked `--device` serial, and never an emulator. Tested with mocked adb and Expo only; no device run.
+- Fixed `vue build` adding its own `--mode` next to a forwarded Vite `-m <mode>`. **Behavior change:** `-m` now selects the mode like `--mode`, and combining it with the rds `--mode` option is an error.
+- **Behavior change**: Cloudflare and Hostinger provider `credentialsFile` paths expand `{env}` to the selected environment. Added generic programmatic Cloudflare zone/widget/analytics/R2-domain/purge helpers, non-destructive Hostinger website/SSH/mailbox provisioning, `hostinger apply-env` (full runtime replacement without build/upload), read-only `cloudflare r2-status` policy drift checks, `bundle node-lock` audited standalone lock refresh, safe ignored operator-file updates and Apple OAuth client-secret mint/expiry helpers. Provider behavior is covered by mocked tests only; no live account acceptance is implied. Consumers still choose resources, persist IDs and enforce policy before enabling public access.
+
 ## 0.18.0
 
 - Added the Microsoft Store as `--platform msstore` of `rds store`, driven by Microsoft's `msstore` CLI, for a packaged (MSIX) app that already exists and was published once. New config fields `store.msstoreId`, `store.msstorePackage` and `store.msstoreIdentity`, and an optional `msstore` language code in `store.locales` entries and `defaultLocales` (derived from the App Store code when absent: lower case, `it` becomes `it-it`, `zh-Hans` becomes `zh-cn`). The listing uses the Fastlane layout: `fastlane/metadata/msstore/<language>/{title,description,short_description,release_notes,features,keywords}.txt` and `notes_for_certification.txt`; `scaffold`, `check`, `changelog` and `export` accept `--platform msstore`, and `--platform all` includes the Store only when `store.msstoreId` is set (so a project without it behaves as before).

@@ -114,6 +114,7 @@ async function customProject(target, flags = {}) {
     if (step.command === 'npm') return runProcess(step)
     const script = step.args[0]?.replace('.mjs', '')
     state.ran.push(script)
+    if (script === 'build' && state.build === 'fail') throw new Error('build failed')
     if (script === 'build') await f.file('dist/package.tgz', `built ${f.calls.length}`)
     if (script === 'publish' && state.publish !== 'ok') throw new Error('publish failed')
     if (script === 'check' && state.check !== 0) throw new Failure('check', state.check)
@@ -170,6 +171,39 @@ test('a resume skips what the destination already has, whether it says so or the
   }
 })
 
+test('a rerun keeps the bumped version while no destination has received it', async () => {
+  const p = await customProject(customTarget())
+  p.state.build = 'fail'
+  await assert.rejects(p.run({}), /build failed/)
+  await assert.rejects(p.run({}), /build failed/)
+  assert.equal(await p.version(), '1.0.1', 'a second failed run does not skip a number')
+  // The destination refuses: it says it does not have the release, so the number is still free.
+  p.state.build = 'ok'; p.state.publish = 'fail'; p.state.check = 3
+  await assert.rejects(p.run({}), /publish failed/)
+  // --no-bump builds the same number too, and the run after it still knows that rds bumped it.
+  p.state.publish = 'ok'; p.state.build = 'fail'
+  await assert.rejects(p.run({ 'no-bump': true }), /build failed/)
+  // The refused file was built from older code, so a resume builds again.
+  p.state.build = 'ok'; p.state.publish = 'fail'
+  await assert.rejects(p.run({ resume: true }), /publish failed/)
+  assert.ok(p.state.ran.includes('build'), 'the file of an earlier run is not sent')
+  p.state.publish = 'ok'
+  await p.run({})
+  assert.deepEqual(p.state.ran, ['check', 'build', 'publish'], 'asks the destination, then builds again from the current files')
+  assert.equal(await p.version(), '1.0.1')
+})
+
+test('a rerun bumps again after --discard, or once the destination has that version', async () => {
+  for (const [check, flags] of [[3, { discard: true }], [0, {}]]) {
+    const p = await customProject(customTarget())
+    p.state.build = 'fail'
+    await assert.rejects(p.run({}), /build failed/)
+    p.state.build = 'ok'; p.state.check = check
+    await p.run(flags)
+    assert.equal(await p.version(), '1.0.2')
+  }
+})
+
 test('project steps cannot get past the production guard, the acknowledgement or the artifact record', async () => {
   const guarded = await customProject(customTarget({ acknowledge: 'shared-id', warning: 'Synthetic warning' }), { env: 'production' })
   await assert.rejects(guarded.run({}), /--allow-production/)
@@ -217,6 +251,32 @@ test('an extension release finishes the registry that failed without publishing 
   f.ctx.flags = { resume: true, force: true }
   await release(f.ctx, 'editor')
   assert.deepEqual(sent, ['marketplace', 'openvsx', 'openvsx'])
+})
+
+test('an extension release that the Marketplace refused is run again with the same version', async () => {
+  const f = await fixture({ version: 1, vscode: {}, release: { targets: { editor: { kind: 'vscode', bump: 'minor' } } } })
+  const manifest = await f.file('package.json', '{"name":"ext","publisher":"fixture","version":"1.2.3"}')
+  const version = async () => JSON.parse(await readFile(manifest, 'utf8')).version
+  let fail = true
+  const sent = []
+  f.ctx.runner = async step => {
+    f.calls.push(step)
+    if (step.command === 'npm') return runProcess(step)
+    if (step.command === 'rds' && step.args[1] === 'package') await writeFile(step.env.RDS_ARTIFACT_OUT, await f.file(`ext-${await version()}.vsix`, 'synthetic'))
+    if (step.command === 'rds' && step.args[1] === 'publish') {
+      sent.push(step.args[3])
+      if (fail) throw new Error('token expired')
+    }
+    // Neither registry has the new version.
+    if (step.command === 'vsce') return { stdout: '{"versions":[{"version":"1.2.3"}]}', stderr: '' }
+    if (step.command === 'ovsx') throw Object.assign(new Error('not found'), { output: 'Extension fixture.ext has no published version matching 1.3.0' })
+    return { stdout: '', stderr: '' }
+  }
+  await assert.rejects(release(f.ctx, 'editor'), /token expired/)
+  fail = false
+  await release(f.ctx, 'editor')
+  assert.equal(await version(), '1.3.0')
+  assert.deepEqual(sent, ['marketplace', 'marketplace', 'openvsx'])
 })
 
 test('an Android release hands signing to the build only and uploads exactly the built bundle', async () => {

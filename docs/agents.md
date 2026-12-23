@@ -88,3 +88,6 @@ Report:
 - any remaining migration work.
 
 Do not claim a deployment/upload/install succeeded unless its actual result was observed. Do not modify unrelated projects or automatically commit/push changes.
+
+
+For first-time hosted configuration, prefer the [programmatic provisioning helpers](hosting.md#programmatic-bootstrap-and-runtime-only-updates) to new raw provider HTTP clients. The consuming project must own naming, environment isolation, deployment key custody and all edge access policy; do not bypass production verification to bootstrap incomplete input.

@@ -9,7 +9,7 @@ import type { Context } from './context.js'
 import type { CloudflareSettings, SecretsModule } from './types.js'
 import { credentials, payload, record, remoteJson, rows } from './remote.js'
 import { cloudflareRelease } from './cloudflare-releases.js'
-import { setupR2 } from './cloudflare-r2.js'
+import { setupR2, statusR2 } from './cloudflare-r2.js'
 import { zoneCommand } from './cloudflare-zone.js'
 
 const api = 'https://api.cloudflare.com/client/v4'
@@ -118,9 +118,10 @@ async function workerTool(ctx: Context, action: string, target: CloudflareSettin
     const config = ['wrangler.jsonc', 'wrangler.json', 'wrangler.toml'].includes(configured) ? [] : ['--config', configured]
     await ctx.run('wrangler', ['types', ...(target.typesFile ? [target.typesFile] : []), ...(check ? ['--check'] : []), ...config, ...(wranglerEnv ? ['--env', wranglerEnv] : [])], { tool: 'wrangler', cwd: root, label: check ? 'Check generated Worker types' : 'Generate Worker types' })
   } else if (action === 'check-worker') {
+    const requested = ctx.string('output'), output = requested ? outputPath(ctx.root, requested) : undefined
     await ctx.hooks(target.prepare, ctx.root)
     // Wrangler's own --dry-run: it builds and validates the bundle and uploads nothing.
-    await ctx.run('wrangler', ['deploy', '--dry-run', ...shared], { tool: 'wrangler', cwd: root, label: 'Build the Worker without deploying' })
+    await ctx.run('wrangler', ['deploy', '--dry-run', ...(output ? ['--outdir', output] : []), ...shared], { tool: 'wrangler', cwd: root, label: 'Build the Worker without deploying' })
   } else if (action === 'seed-d1') {
     const name = database()
     requireValue(target.d1Seed, 'Select a Worker target with d1Seed, the SQL file for the local database')
@@ -161,9 +162,10 @@ export async function cloudflare(ctx: Context, action: string, fetcher: typeof f
   const target = unscoped ? { ...base } : { ...base, ...base.environments?.[ctx.environment] }
   const root = ctx.path(target.root ?? '.')
   requireValue(['worker', 'pages', 'r2', 'zone'].includes(target.kind), 'Cloudflare target kind must be worker, pages, r2 or zone')
+  if (action === 'r2-status') { await statusR2(ctx, target, fetcher); return }
   if (action === 'setup-r2') { await setupR2(ctx, target, root, fetcher); return }
   if (action === 'setup-zone' || action === 'zone-status') { await zoneCommand(ctx, action, target, root, fetcher); return }
-  requireValue(target.kind !== 'r2', 'An R2 target supports only setup-r2')
+  requireValue(target.kind !== 'r2', 'An R2 target supports only setup-r2 and r2-status')
   requireValue(target.kind !== 'zone', 'A zone target supports only setup-zone and zone-status')
   const wranglerEnv = unscoped || target.wranglerEnv === false || (target.wranglerEnv === undefined && ctx.implicitEnvironment) ? undefined : target.wranglerEnv ?? ctx.environment
   const branch = ctx.string('branch', target.branch ?? (ctx.environment === 'production' || ctx.implicitEnvironment ? 'main' : ctx.environment))

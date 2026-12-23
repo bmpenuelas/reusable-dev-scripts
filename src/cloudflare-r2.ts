@@ -233,3 +233,28 @@ export async function setupR2(ctx: Context, target: CloudflareSettings, root: st
   }
   ctx.log(`[rds] R2 bucket ready: ${target.bucket}`)
 }
+
+/** Read-only comparison uses the same canonical rule representations as setupR2. */
+export async function statusR2(ctx: Context, target: CloudflareSettings, fetcher: typeof fetch = fetch): Promise<void> {
+  requireValue(target.kind === 'r2' && target.bucket, 'Select an R2 target with a bucket')
+  for (const [key, value] of Object.entries({ bucket: target.bucket, jurisdiction: target.jurisdiction, locationHint: target.locationHint, cors: target.cors, lifecycle: target.lifecycle })) if (value !== undefined) validateR2Setting(key, value)
+  if (ctx.dryRun) { ctx.log('[plan] Read R2 bucket, CORS and lifecycle; no provider requests'); return }
+  const secrets = await providerCredentials(ctx, ctx.config.cloudflare?.credentialsFile)
+  const token = secrets.CLOUDFLARE_API_TOKEN, account = target.accountId ?? secrets.CLOUDFLARE_ACCOUNT_ID
+  requireValue(token && account && /^[a-fA-F0-9]{32}$/u.test(account), 'Set CLOUDFLARE_API_TOKEN and a valid target accountId or CLOUDFLARE_ACCOUNT_ID')
+  const path = `${api}/accounts/${account}/r2/buckets/${encodeURIComponent(target.bucket)}`, jurisdiction = target.jurisdiction
+  const found = await request(fetcher, path, token, { jurisdiction })
+  const details = record(payload(found.value)), differences = []
+  if (jurisdiction && details.jurisdiction !== jurisdiction) differences.push('jurisdiction')
+  if (target.locationHint && String(details.location).toLowerCase() !== target.locationHint) differences.push('location')
+  if (target.cors) {
+    const current = await request(fetcher, `${path}/cors`, token, { jurisdiction, accept: [404] })
+    if (corsKey(remoteRules(current.value)) !== corsKey(corsBody(target.cors))) differences.push('CORS')
+  }
+  if (target.lifecycle) {
+    const current = await request(fetcher, `${path}/lifecycle`, token, { jurisdiction, accept: [404] })
+    if (lifecycleKey(remoteRules(current.value)) !== lifecycleKey(lifecycleBody(target.lifecycle))) differences.push('lifecycle')
+  }
+  requireValue(!differences.length, `R2 bucket differs from configuration: ${differences.join(', ')}`)
+  ctx.log('[rds] R2 bucket and configured rules match')
+}

@@ -16,9 +16,9 @@
 | VS Code publish | Publishes to the requested registries, defaulting to both |
 | Electron notarize | Submits an artifact to a remote service, then may staple it |
 | Cloudflare commands | Deploy code/files or change allowlisted Worker secrets; `push-secrets` parses its file strictly, runs the project's `secretsModule` rules, and only then prepares and uploads |
-| `cloudflare migrate-d1 --local`, `seed-d1`, `types`, `check-worker` | Change only local state (local D1, a generated types file) or build without uploading; they need no `--yes` or `--allow-production`. `seed-d1` always passes `--local` |
+| `cloudflare migrate-d1 --local`, `seed-d1`, `types`, `check-worker` | Change only local state (local D1, a generated types file) or build without uploading (`check-worker --output` can write the local bundle only inside the project); they need no `--yes` or `--allow-production`. `seed-d1` always passes `--local` |
 | `cloudflare backup-d1` | Reads the remote database into a new local file; needs provider credentials and no production approval. The file holds database content: keep it out of Git |
-| `vendor update` | Downloads over HTTPS and writes the files (or unpacks the archive) and the lock; it is the step that trusts new content, so review the diff. Archives with links, devices, absolute paths or `..` are refused, and unpacked size is limited. `install` writes only content that matches the lock, `check` is offline, `lock` hashes files already on disk without downloading |
+| `vendor update` | Downloads over HTTPS and writes the files (or unpacks the archive) and the lock; it is the step that trusts new content, so review the diff. An archive whose selected entries (after `strip`, `include` and `exclude`) include a link or a device is refused, as is any absolute path or `..` anywhere in it; links are never created on disk, and unpacked size is limited. `install` writes only content that matches the lock, `check` is offline, `lock` hashes files already on disk without downloading |
 | `capacitor run` | Builds, syncs, installs and launches the app on the selected device with your permissions; it never bumps versions |
 | `vscode publish --bump` | Changes `package.json` and the npm lockfiles first and restores them if the publish fails before any registry accepted the version |
 | Hostinger and Cloudflare Pages setup | `setup-pages`/`hostinger setup` create or change provider resources and need `--yes`; `deploy` uploads the built files |
@@ -66,7 +66,7 @@ Tools receive `CI=true` and no terminal, which makes some of them, Wrangler in p
 
 In a fresh built-in Capacitor Play internal release, `--no-bump` leaves the package manifest and lockfile alone but can write the Gradle version fields. This happens under the release lock, after successful store preflight; it does not happen on a resume or dry run.
 
-`rds release` publishes. It is one target per run, never retries a destination whose outcome is unknown, and never rolls a version back after a publish was attempted. The project lock, the protected-environment guard and the build record check cannot be configured away; project steps run with the project's own authority, so review them like any hook. `--force` sends again to a destination whose outcome is unknown, and `--accepted` records your own statement that it arrived: use either only after looking there. Build records and release state in `.rds/` are local bookkeeping, not signed evidence.
+`rds release` publishes. It is one target per run, never retries a destination whose outcome is unknown, and never rolls a version back after a publish was attempted. A rerun reuses a bumped number only while every destination is recorded as not having it, and asks those that can answer first. The project lock, the protected-environment guard and the build record check cannot be configured away; project steps run with the project's own authority, so review them like any hook. `--force` sends again to a destination whose outcome is unknown, and `--accepted` records your own statement that it arrived: use either only after looking there. Build records and release state in `.rds/` are local bookkeeping, not signed evidence.
 
 ## Dry-run
 
@@ -104,3 +104,10 @@ No automatic Git mutations, public Google Play or App Store rollout, review subm
 
 - `bundle node` can copy secret files you list in `include` (for example a generated `.env`) into the output; the output is a deployment artifact that holds secrets: keep it out of Git. `bundle-manifest.json` lists sizes and SHA-256 values but omits the hash of files named `.env*` and never contains values. Workspace dependencies are copied only from workspace packages found by the workspace globs; a `link:` or `file:` reference to anything else fails instead of copying it.
 - `setup-zone` and `zone-status` print names, record contents and rule references, never the token. Zone rules are evaluated by Cloudflare for every request to the zone: review `expression` values like code, because a broad expression in a cache rule can cache personalized responses. `--prune` deletes only rules with an `rds_` ref prefix, and never the redirect rule that `setup-pages` manages for the same zone (`rds_www_redirect`, or the `redirectRef` of a pages target with that `zoneId` in the same configuration); it reports that it skipped them.
+
+
+### Initial provisioning and runtime secrets
+
+Programmatic provider provisioning uses explicit resource identities, approval, dry-run and production gates. Public R2 domains need a consumer-supplied policy verification callback before enablement; SSH access changes are account-wide. Existing mailbox passwords, SSH keys and purge tokens are not implicitly rotated or replaced. Operator-file writes require an existing untracked ignored file and compare the prior contents; retain credentials in a trusted secret store. `hostinger apply-env` replaces the full backend environment and restarts the running app; it is not a partial patch. See [the hosting guide](hosting.md#programmatic-bootstrap-and-runtime-only-updates).
+
+`bundle node-lock` may access npm registry metadata, but never executes npm install scripts; copies only the explicitly included existing source lock after successful audit and checks for concurrent edits. It requires `--yes` and normal protected-environment verification.

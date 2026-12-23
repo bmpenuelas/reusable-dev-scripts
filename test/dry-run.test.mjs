@@ -23,7 +23,7 @@ test('every public command can plan without writes, subprocesses or credential v
     store: { root: 'store', locales: ['en-US'], androidId: 'app.fixture', playKey: 'never-read-credentials.json', iosId: 'app.fixture', appleKey: 'never-read-credentials.json', msstoreId: '9EXAMPLE0000', msstorePwa: { url: 'https://app.example.com/' } },
     vscode: {}, electron: { assets: { source: 'icon.png', outputs: [{ path: 'desktop/icon.png', width: 16 }] } }, swift: { executable: 'Example', plist: 'Info.plist', entitlements: 'app.entitlements', icon: 'icon.png' },
     cloudflare: { targets: { worker: { kind: 'worker', config: 'wrangler.toml', d1Database: 'fixture-db', d1Seed: 'seed/never-run.sql', typesFile: 'worker-configuration.d.ts', secretsFile: 'never-read-credentials.json', secretNames: ['SESSION_SECRET'] }, pages: { kind: 'pages', directory: 'web', projectName: 'fixture' }, r2: { kind: 'r2', bucket: 'fixture-bucket', cors: [{ origins: ['https://app.example.com'], methods: ['GET'] }], lifecycle: [{ id: 'abort', abortMultipartAfterDays: 1 }], credentials: { file: '.secrets/never-written.env', tokenName: 'fixture' } }, zone: { kind: 'zone', zoneId: 'c'.repeat(32), records: [{ type: 'CNAME', name: 'app', content: 'origin.example.net', proxied: true }], cacheRules: [{ ref: 'rds_html', expression: 'true', cache: true }] } } },
-    bundles: { api: { package: 'apps/api' } },
+    bundles: { api: { package: 'apps/api', include: [{ from: 'locks/api.json', to: 'package-lock.json' }] } },
     hostinger: { targets: { api: { domain: 'api.example.com', username: 'account_example', directory: 'bundle', envFile: 'never-read.env', databaseVariable: 'DATABASE_URL' } } },
     browser: { directory: 'extension/dist', output: 'extension.zip' },
     dev: { processes: [{ name: 'one', command: ['node', '-e', 'NEVER_EXECUTE_OR_LOG_SECRET'] }, { name: 'two', command: ['node', '-e', ''] }], prepare: 'local' },
@@ -41,7 +41,7 @@ test('every public command can plan without writes, subprocesses or credential v
   const f = await fixture(config); await f.file('reusable-dev-scripts.config.json', JSON.stringify(config))
   await f.file('scripts/environments.mjs', "export const defaults = () => ({ greeting: 'hello' })\nexport const outputs = (env, config) => [{ path: 'generated.env', content: `GREETING=${config.greeting}\\n` }]\n")
   await f.file('.gitignored/environments/staging.json5', '{ "greeting": "hello" }'); await f.file('generated.env', 'GREETING=hello\n'); await f.file('.env.staging', 'DATABASE_URL=mysql://user:never-log-this@db.example.test:3306/app\n'); await f.file('package.json', '{"name":"fixture","version":"1.0.0"}'); await f.file('icon.png', await sharp({ create: { width: 32, height: 32, channels: 4, background: '#fff' } }).png().toBuffer()); await f.file('android/app/build.gradle', 'versionCode 1000000\nversionName "1.0.0"')
-  await f.file('apps/api/package.json', '{"name":"api","version":"1.0.0"}'); await f.file('apps/api/dist/main.js', '')
+  await f.file('apps/api/package.json', '{"name":"api","version":"1.0.0"}'); await f.file('apps/api/dist/main.js', ''); await f.file('locks/api.json', '{}')
   const before = await snapshot(f.root)
   for (const command of Object.keys(commands)) {
     const args = [...command.split(' '), '--cwd', f.root, '--dry-run']
@@ -49,7 +49,7 @@ test('every public command can plan without writes, subprocesses or credential v
     if (['cloudflare promote', 'cloudflare rollback'].includes(command)) args.push('--version-id', '00000000-0000-4000-8000-000000000001')
     if (command.startsWith('hosting ')) args.push('--env', 'staging', '--pages-target', 'pages')
     if (command.startsWith('hostinger')) args.push('--env', 'staging')
-    if (command === 'bundle node') args.push('--target', 'api')
+    if (command.startsWith('bundle ')) args.push('--target', 'api')
     if (command === 'cloudflare backup-d1') args.push('--output', 'backups/never-written.sql')
     if (command === 'electron notarize') args.push('--profile', 'fixture-profile', '--preflight')
     if (command.startsWith('env ') || command.startsWith('prisma ')) args.push('--env', 'staging')

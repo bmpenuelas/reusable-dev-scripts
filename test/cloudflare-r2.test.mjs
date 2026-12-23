@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { cloudflare } from '../dist/cloudflare.js'
-import { setupR2 } from '../dist/cloudflare-r2.js'
+import { statusR2, setupR2 } from '../dist/cloudflare-r2.js'
 import { validateConfig } from '../dist/config.js'
 import { fixture } from './helpers.mjs'
 
@@ -196,4 +196,14 @@ test('R2 settings are validated, and localhost origins are development-only', as
   assert.deepEqual(p.state.buckets['default:media-bucket'].cors[0].allowed.origins, ['http://localhost:8081'])
   await assert.rejects(cloudflare((await setup(r2())).ctx, 'deploy-worker'), /only setup-r2/)
   await assert.rejects(cloudflare((await setup({ kind: 'pages', projectName: 'site' })).ctx, 'setup-r2', p.fetcher), /R2 target with a bucket/)
+})
+
+test('R2 status checks actual bucket policies and rejects drift without writes', async () => {
+  const target = r2({ credentials: undefined }), f = await setup(target), p = provider()
+  await setupR2(f.ctx, target, f.root, p.fetcher, ignored)
+  const before = p.state.calls.length
+  await statusR2(f.ctx, target, p.fetcher)
+  p.state.buckets['default:media-bucket'].cors = []
+  await assert.rejects(statusR2(f.ctx, target, p.fetcher), /CORS/)
+  assert.deepEqual(p.state.calls.slice(before).filter(mutating), [])
 })

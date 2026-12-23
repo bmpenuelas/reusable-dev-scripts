@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { dirname, join, relative, sep } from 'node:path'
 import { inside, outputPath, requireValue, writeChanged } from './runtime.js'
-import { androidBuild, androidEnvironment, androidInstall } from './android.js'
+import { device, androidBuild, androidEnvironment, androidInstall } from './android.js'
 import { lanAddress } from './network.js'
 import { METRO_DEFAULT_PORT, describeMetro, probeMetro, sameProject, type MetroProbe } from './metro.js'
 import { nativeVersion } from './versions.js'
@@ -161,13 +161,17 @@ async function attachToMetro(ctx: Context, root: string, port: number, probe: Me
 export async function expoRun(ctx: Context, probe: MetroProbe | undefined = ctx.dryRun ? undefined : probeMetro) {
   const root = ctx.moduleRoot('expo'), platform = onePlatform(ctx, NATIVE)
   requireValue(platform !== 'ios' || process.platform === 'darwin' || ctx.dryRun, 'Running an iOS app requires macOS')
+  const physical = ctx.boolean('physical')
+  requireValue(!physical || platform === 'android', '--physical only selects Android devices; name an iOS device with --device')
   // Without a device Expo asks which one to use, which nobody can answer unattended.
-  requireValue(ctx.interaction !== 'never' || ctx.flags.device, 'Pass --device <name> with --non-interactive')
+  requireValue(ctx.interaction !== 'never' || ctx.flags.device || physical, 'Pass --device <name> with --non-interactive, or --physical on Android')
   const configuration = ctx.choice('configuration', ['debug', 'release'], 'debug')
   if (configuration === 'release') await ctx.guard(root, platform)
+  // Chosen by rds before anything is built: the only connected phone (or the --device serial, checked), never an emulator.
+  const target = physical ? await device(ctx) : ctx.flags.device ? ctx.string('device') : undefined
   await prepare(ctx)
   const port = metroPort(ctx), attach = await attachToMetro(ctx, root, port, probe)
-  const args = [`run:${platform}`, ...(ctx.flags.device ? ['--device', ctx.string('device')] : [])]
+  const args = [`run:${platform}`, ...(target ? ['--device', target] : [])]
   if (configuration === 'release') args.push(...(platform === 'android' ? ['--variant', 'release'] : ['--configuration', 'Release']))
   if (ctx.boolean('clean')) args.push('--no-build-cache')
   // Expo rejects --port together with --no-bundler. Without a server to attach to, run and start agree on the configured port.

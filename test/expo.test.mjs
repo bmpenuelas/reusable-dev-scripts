@@ -109,6 +109,25 @@ test('run targets one device and maps the release configuration per platform', a
   await assert.rejects(expoRun((await fixture(base(), { platform: 'android', 'non-interactive': true, 'dry-run': true })).ctx), /--device <name> with --non-interactive/)
 })
 
+test('run --physical chooses the only connected phone and never an emulator', async () => {
+  const listing = 'List of devices attached\nemulator-5554\tdevice\nPHONE1\tdevice\n'
+  const live = async (flags, output = listing) => {
+    const f = await fixture(base(), { platform: 'android', physical: true, ...flags })
+    const calls = []
+    f.ctx.run = async (command, args) => { calls.push([command.split(/[\\/]/u).at(-1).replace(/\.exe$/u, ''), ...args]); return { stdout: command.includes('adb') ? output : '', stderr: '' } }
+    return { f, calls, run: () => expoRun(f.ctx, async () => ({ running: false })) }
+  }
+  const one = await live({ 'non-interactive': true })
+  await one.run()
+  assert.deepEqual(one.calls.filter(call => call[0] === 'expo'), [['expo', 'run:android', '--device', 'PHONE1']])
+  const emulator = await live({ device: 'emulator-5554' })
+  await assert.rejects(emulator.run(), /unavailable or unauthorized/u)
+  assert.ok(!emulator.calls.some(call => call[0] === 'expo'), 'nothing was built')
+  await assert.rejects((await live({}, 'List of devices attached\nemulator-5554\tdevice\n')).run(), /No authorized Android device/u)
+  await assert.rejects((await live({}, 'PHONE1\tdevice\nPHONE2\tdevice\n')).run(), /Multiple Android devices/u)
+  await assert.rejects(expoRun((await fixture(base(), { platform: 'ios', physical: true, 'dry-run': true })).ctx), /--physical only selects Android devices/u)
+})
+
 test('run attaches to a Metro server of this app that already runs, and leaves any other alone', async () => {
   const flags = { platform: 'android', device: 'Pixel_9', 'dry-run': true }
   const f = await fixture(base(), flags)

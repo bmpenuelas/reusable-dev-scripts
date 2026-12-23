@@ -395,7 +395,7 @@ export default {
 }
 ```
 
-An `r2` target is used only by `setup-r2`. `bucket` is 3-63 lowercase letters, digits and hyphens (no hyphen at either end). `accountId` (32 hexadecimal characters) can instead come from `CLOUDFLARE_ACCOUNT_ID` in `cloudflare.credentialsFile`, as for `setup-pages`. `jurisdiction` is `default`, `eu` or `fedramp`; `locationHint` is `wnam`, `enam`, `weur`, `eeur`, `apac` or `oc` and only matters when the bucket is created. `cors` is a non-empty list of rules: `origins` are `https://host[:port]` (no path or wildcard; `http://localhost[:port]` is accepted only when the command runs for `development`), `methods` are `GET`, `PUT`, `HEAD`, `POST`, `DELETE`, `headers` (`*` allowed) and `exposeHeaders` are header names, `maxAgeSeconds` is 0-86400. `lifecycle` rules have a distinct `id`, an optional `prefix` (default: every object) and at least one of `deleteAfterDays` and `abortMultipartAfterDays` (whole days). Both lists are the bucket's complete rule sets. `credentials.file` is a project-relative dotenv file that Git must ignore; `tokenName` names the account token; `access` is `read-write` (default) or `read`. The provisioning `CLOUDFLARE_API_TOKEN` needs Workers R2 Storage Write on the account, and Account API Tokens Write for `credentials` (otherwise the command prints the dashboard steps to create the token yourself).
+An `r2` target is used by `setup-r2` and read-only `r2-status`. `bucket` is 3-63 lowercase letters, digits and hyphens (no hyphen at either end). `accountId` (32 hexadecimal characters) can instead come from `CLOUDFLARE_ACCOUNT_ID` in `cloudflare.credentialsFile`, as for `setup-pages`. `jurisdiction` is `default`, `eu` or `fedramp`; `locationHint` is `wnam`, `enam`, `weur`, `eeur`, `apac` or `oc` and only matters when the bucket is created. `cors` is a non-empty list of rules: `origins` are `https://host[:port]` (no path or wildcard; `http://localhost[:port]` is accepted only when the command runs for `development`), `methods` are `GET`, `PUT`, `HEAD`, `POST`, `DELETE`, `headers` (`*` allowed) and `exposeHeaders` are header names, `maxAgeSeconds` is 0-86400. `lifecycle` rules have a distinct `id`, an optional `prefix` (default: every object) and at least one of `deleteAfterDays` and `abortMultipartAfterDays` (whole days). Both lists are the bucket's complete rule sets. `credentials.file` is a project-relative dotenv file that Git must ignore; `tokenName` names the account token; `access` is `read-write` (default) or `read`. The provisioning `CLOUDFLARE_API_TOKEN` needs Workers R2 Storage Write on the account, and Account API Tokens Write for `credentials` (otherwise the command prints the dashboard steps to create the token yourself).
 
 Select a target and explicit environment when invoking a Cloudflare command (`types` needs none). Keep account configuration, domains, header policy and secret generation local. See [Cloudflare commands](commands.md#cloudflare) and the [safety model](safety.md) before deploying.
 
@@ -577,7 +577,7 @@ bundles: {
 }
 ```
 
-Run `rds bundle node --target api --env staging` (add `--dry-run` for the plan). Settings, which `environments.<env>` can override one by one:
+Run `rds bundle node --target api --env staging` (add `--dry-run` for the plan). An existing lock explicitly included as `package-lock.json` can be refreshed with `rds bundle node-lock --target api --env staging --yes`; it audits before copying the source lock. Settings, which `environments.<env>` can override one by one:
 
 - `package` (required): the workspace package directory, relative to the config root. `output`: default `deploy/{name}-{env}` (`deploy/{name}` when no environment is involved); `{name}` and `{env}` expand; it must stay inside the project (symlinks included), must not contain a copied file, and is deleted and rewritten on each run.
 - `files`: paths or globs inside the package to copy; default the package.json `files` field, else `dist`. A literal path that does not exist is an error. `!pattern` excludes. `node_modules`, `*.tsbuildinfo` and symlinks are never copied (a symlink in a selected path is an error).
@@ -590,3 +590,8 @@ Run `rds bundle node --target api --env staging` (add `--dry-run` for the plan).
 - `manifest` (default true): `bundle-manifest.json` with the source name and version, vendored packages, and every file's size and SHA-256 (the hash of `.env*` files is left out). It holds no secret values.
 
 With a Hostinger target, `bundle: 'api'` lets `rds hostinger deploy --bundle` build the bundle first and upload its output (the target's `directory` then defaults to the bundle output, and must equal it when set). Without `--bundle` nothing changes and `directory` is used as given.
+
+
+### Provider credentials per environment
+
+Both `cloudflare.credentialsFile` and `hostinger.credentialsFile` accept `{env}` in a project-relative filename. It resolves to the explicit selected environment (for example `.secrets/deployment.staging.env`); shell variables retain precedence. A literal filename has unchanged behavior. See [the hosting guide](hosting.md#programmatic-bootstrap-and-runtime-only-updates) for programmatic provisioning options and runtime environment application.

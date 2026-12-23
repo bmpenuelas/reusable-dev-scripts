@@ -57,4 +57,11 @@ test('Vue passthrough preserves literal Vite argv after successful typechecking'
   await assert.rejects(main(['vue', 'build', '--cwd', failure.root], async () => { calls++; throw new Error('Typecheck failed') }, () => {}), /Typecheck failed/)
   assert.equal(calls, 1)
   await assert.rejects(main(['vue', 'build', '--cwd', f.root, '--mode', 'production', '--', '--mode=staging'], f.ctx.runner, () => {}), /not both/)
+  // Vite's short flag is a mode too: rds adds no --mode of its own beside it.
+  for (const short of [['-m', 'staging'], ['-m=staging']]) {
+    f.calls.length = 0
+    await main(['vue', 'build', '--cwd', f.root, '--', ...short], f.ctx.runner, () => {})
+    assert.deepEqual(f.calls[1].args, ['build', ...short])
+  }
+  await assert.rejects(main(['vue', 'build', '--cwd', f.root, '--mode', 'production', '--', '-m', 'staging'], f.ctx.runner, () => {}), /not both/)
 })

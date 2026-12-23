@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, symlinkSync } from 'node:fs'
+import { existsSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { mkdtemp, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { bundleNode } from '../dist/bundle.js'
+import { bundleNode, refreshBundleLock } from '../dist/bundle.js'
 import { hostinger } from '../dist/hostinger.js'
 import { validateConfig } from '../dist/config.js'
 import { parseYamlSubset } from '../dist/workspace.js'
@@ -260,4 +260,24 @@ test('keepScripts keeps only the listed scripts and skipHostBuild removes build 
   assert.ok(!calls.find(step => step.args[0] === 'up' && step.args[1] !== '--help').args.includes('--build-script'))
   assert.throws(() => validateConfig({ version: 1, bundles: { api: { package: 'a', skipHostBuild: true, scripts: { build: 'tsc' } } } }), /skipHostBuild conflicts/)
   assert.throws(() => validateConfig({ version: 1, bundles: { api: { package: 'a', keepScripts: 'start' } } }), /keepScripts/)
+})
+
+test('standalone lock refresh copies only the reviewed lock after audit and rebuilds the manifest', async () => {
+  const f = await workspace({ include: [{ from: 'locks/server.json', to: 'package-lock.json' }] }, { env: 'staging', yes: true })
+  await f.file('locks/server.json', '{}')
+  f.ctx.runner = async step => {
+    assert.equal(step.command, 'npm')
+    if (step.args[0] === 'install') {
+      assert.ok(step.args.includes('--ignore-scripts'))
+      const p = JSON.parse(readFileSync(join(step.cwd, 'package.json'), 'utf8'))
+      writeFileSync(join(step.cwd, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { '': p } }))
+    } else assert.equal(step.args[0], 'audit')
+    return { stdout: '', stderr: '' }
+  }
+  await refreshBundleLock(f.ctx)
+  assert.equal(readJson(f, 'locks/server.json').lockfileVersion, 3)
+  const before = read(f, 'locks/server.json')
+  f.ctx.runner = async step => { if (step.args[0] === 'audit') throw new Error('audit failed'); return { stdout: '', stderr: '' } }
+  await assert.rejects(refreshBundleLock(f.ctx), /audit failed/)
+  assert.equal(read(f, 'locks/server.json'), before)
 })
