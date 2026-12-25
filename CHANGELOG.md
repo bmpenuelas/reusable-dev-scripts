@@ -2,6 +2,10 @@
 
 Behavior that consumers can notice. Pin an exact version and read the relevant entry before upgrading.
 
+## Unreleased
+
+- **Behavior change**: on Linux and macOS, a drive-qualified output or path such as `C:/escape` is rejected as outside the project instead of being treated as a folder inside it. Windows is unchanged. Tested on Windows and on Linux containers; not tested on macOS.
+
 ## 0.19.0
 
 - **Behavior change**: running `rds release` again after a release that no destination received (a failed build, or a destination that said it does not have it) keeps the version that run bumped and builds again, instead of bumping once more and skipping a number. It asks the destinations that can answer first and bumps if one already has the number; `--discard` still starts over. Applies to every release kind. Tested with mocked build, registry and store commands only; no live publish or upload.

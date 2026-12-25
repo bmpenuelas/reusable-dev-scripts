@@ -12,6 +12,8 @@ export class Failure extends Error { constructor(message: string, public exitCod
 export function requireValue(condition: unknown, message: string): asserts condition { if (!condition) throw new Failure(message) }
 export function inside(root: string, path: string): string {
   const base = resolve(root), target = resolve(base, path), rel = relative(base, target)
+  // A drive-qualified path such as `C:/x` only means something on Windows; elsewhere it would become a folder inside the project.
+  requireValue(process.platform === 'win32' || !/^[A-Za-z]:/u.test(path), 'Path must stay inside its project')
   requireValue(rel !== '..' && !rel.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`) && !isAbsolute(rel), 'Path must stay inside its project')
   let current = target
   while (!existsSync(current)) { const parent = dirname(current); requireValue(parent !== current, 'Cannot resolve output path'); current = parent }

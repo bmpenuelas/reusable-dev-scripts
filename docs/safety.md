@@ -88,7 +88,7 @@ Dry-run logs intentionally omit argv, environment values and stdin. The internal
 
 ## Files and tools
 
-Configured paths must remain inside the project. Output paths cannot replace a project root or escape through a symlink. Recursive cleaning is limited to explicitly configured, toolkit-marked output directories. Ownership markers are not a backup or a guarantee that an artifact is valid; retain important releases elsewhere.
+Configured paths must remain inside the project. Linux and macOS also refuse a drive-qualified path such as `C:/x`, which would otherwise name a folder inside the project there. Output paths cannot replace a project root or escape through a symlink. Recursive cleaning is limited to explicitly configured, toolkit-marked output directories. Ownership markers are not a backup or a guarantee that an artifact is valid; retain important releases elsewhere.
 
 One explicit read-only-reference exception exists: `store.allowExternalCredentials` permits absolute external `playKey`/`appleKey` filenames, including ones taken from their `SUPPLY_JSON_KEY`/`APP_STORE_CONNECT_API_KEY_PATH` fallback. It defaults to false, does not permit relative traversal, and never relaxes output/cleanup containment. Keep those files isolated; rds passes their paths to Fastlane rather than copying keys into the checkout. Configuration and dry-run do not read key contents.
 
